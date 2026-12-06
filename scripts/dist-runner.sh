@@ -8,12 +8,18 @@ rm -rf dist-runner && mkdir -p dist-runner/lib
 CP=$(sbt -Dsbt.supershell=false -error "export runner/Runtime/fullClasspath" | tail -1)
 IFS=':' read -ra ENTRIES <<< "$CP"
 for e in "${ENTRIES[@]}"; do
-  if [ -f "$e" ]; then cp "$e" dist-runner/lib/
+  if [ -f "$e" ]; then out="dist-runner/lib/$(basename "$e")"
   elif [ -d "$e" ]; then
-    # このリポジトリのモジュール（runner・shared）のクラスディレクトリを jar にまとめる
+    # モジュールのクラスディレクトリを jar にまとめる（dist.sh と同じ決め方）。このリポジトリの外のもの（ソースで
+    # 参照している sbirds-lib）は sbirds-<モジュール>.jar にする（同じ名前の shared などが上書きしないように）
     name=$(echo "$e" | sed -E 's#.*/modules/([^/]+)/(\.?jvm/)?target/.*#\1#')
-    jar cf "dist-runner/lib/spiwakawaka-$name.jar" -C "$e" .
+    case "$e" in "$PWD"/*) prefix=spiwakawaka ;; *) prefix=sbirds ;; esac
+    out="dist-runner/lib/$prefix-$name.jar"
+  else continue
   fi
+  # 同じ名前の jar を黙って上書きしない（クラスが欠けて起動できなくなる）
+  [ ! -e "$out" ] || { echo "dist-runner: $(basename "$out") が重なっています（$e）" >&2; exit 1; }
+  if [ -f "$e" ]; then cp "$e" "$out"; else jar cf "$out" -C "$e" .; fi
 done
 cat > dist-runner/spiwakawaka-runner <<'SH'
 #!/usr/bin/env sh
