@@ -99,6 +99,7 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `GIT_CACHE_DIR` / `GIT_CACHE_MB` | pack の手元のキャッシュ（既定 4096 MB。消えても S3 から読み直す） |
 | `GIT_BLOCK_CACHE_MB` | JGit のメモリ上のキャッシュ（既定 256 MB） |
 | `GIT_MAX_PUSH_MB` / `MAX_ASSET_MB` / `MAX_PACKAGE_MB` | 1 回の push・リリースの添付・パッケージのファイルの上限（既定いずれも 2048 MB） |
+| `CI_CRON_TZ` | CI の定期実行（cron）の時刻を読むタイムゾーン（既定 `Asia/Tokyo`） |
 | `MAX_LFS_MB` | Git LFS の 1 つのオブジェクトの上限（既定 5120 MB） |
 | `LFS_QUOTA_MB` | Git LFS のリポジトリごとの合計の上限（既定 10240 MB。0 なら上限なし） |
 | `GC_INTERVAL_HOURS` | 自動の GC の間隔（既定 24 時間） |
@@ -116,7 +117,7 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | skorimako へのログ・メトリクス・トレース（未設定なら送らない） |
 | `SKORIMAKO_RUM_TOKEN` / `SKORIMAKO_RUM_URL` | 画面のブラウザの観測（skorimako の RUM） |
 | `NODE_ID` | ノード名（ログ・定期処理のリース） |
-| `DEV_LOGIN` | 開発用のログイン（開発専用。OIDC と同時には指定できず、https の `PUBLIC_URL` では起動しない） |
+| `DEV_LOGIN` | `true` で開発用のログイン（名前だけ。OIDC と同時には指定できない）。`PUBLIC_URL` が手元（`localhost`・`127.0.0.1`・`[::1]`・`*.localhost`）か、sweka のプレビュー（`DEPLOY_ENV=preview`）のときだけ使える（それ以外では起動しない） |
 
 ## CI のランナー
 
