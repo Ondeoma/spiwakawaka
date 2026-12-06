@@ -15,7 +15,7 @@ def mounted(s: State, props: Props): Unit = {
   Router.queryParam("tab").v.foreach(s.tab := _)
 }
 
-val tabs = List("general" -> "一般", "members" -> "メンバー", "protections" -> "保護ブランチ", "hooks" -> "Webhook", "secrets" -> "シークレット")
+val tabs = List("general" -> "一般", "members" -> "メンバー", "protections" -> "保護ブランチ", "hooks" -> "Webhook", "secrets" -> "シークレット", "deps" -> "依存", "search" -> "検索")
 def tabClass(s: State, t: String) = s.tab.mapC(x => if (x == t) "active" else "")
 def is(s: State, t: String) = s.tab.mapC(_ == t)
 def base(props: Props): String = Api.r(props.full)
@@ -32,6 +32,8 @@ def base(props: Props): String = Api.r(props.full)
       <ProtectionSettings v-if="is(s, &quot;protections&quot;)" :full="props.full" />
       <HookSettings v-if="is(s, &quot;hooks&quot;)" :full="props.full" />
       <SecretSettings v-if="is(s, &quot;secrets&quot;)" :full="props.full" />
+      <DepsSettings v-if="is(s, &quot;deps&quot;)" :full="props.full" />
+      <SearchSettings v-if="is(s, &quot;search&quot;)" :full="props.full" />
     </div>
   </div>
   <p v-else class="empty">設定を変えるには管理の権限が必要です</p>

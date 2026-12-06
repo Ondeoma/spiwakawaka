@@ -14,6 +14,8 @@ import spiwakawaka.storage.BlobStore
 /**
  * 保存・サービス・Routes の組み立て（起動の入口とテストで同じものを使う）。
  * api は REST API と認証・OAuth、gitRoutes は Smart HTTP、mcp は REST API を内部で呼ぶ MCP。
+ * depsClient は依存の見張りが外（Maven Central・npm・OSV など）へ問い合わせるクライアント（NetGuard.client。省くとつながない）。
+ * searchCfg は横断のコード検索の上限。
  */
 final class Wiring(xa: Transactor[IO],
                    blobs: BlobStore,
@@ -23,7 +25,10 @@ final class Wiring(xa: Transactor[IO],
                    hookClient: Client[IO],
                    hookPolicy: NetGuard.Policy,
                    runnerBootstrapToken: Option[String],
-                   maxPushBytes: Long) {
+                   maxPushBytes: Long,
+                   depsCfg: DepsConfig = DepsConfig(),
+                   depsClient: Client[IO] = Wiring.offline,
+                   searchCfg: SearchConfig = SearchConfig()) {
 
   val users = new UserStore(xa)
   val repos = new RepoStore(xa)
@@ -46,7 +51,9 @@ final class Wiring(xa: Transactor[IO],
   val notes = new NotificationService(notificationStore, repos, users)
   val ci = new CiService(ciStore, repos, users, git, hooks, payloads, box, notes, cfg)
   val pullSvc = new PullService(pulls, repos, users, ciStore, ci, git, hooks, payloads, notes, cfg)
-  val push = new PushService(repos, git, pullSvc, ci, hooks, payloads)
+  val searchStore = new SearchStore(xa)
+  val search = new SearchService(searchStore, repos, audit, git, searchCfg)
+  val push = new PushService(repos, git, pullSvc, ci, hooks, payloads, search)
   val autoMerge = new AutoMerge(pulls, pullSvc, repos, access, sessions, push, notes, audit)
   val repoSvc = new RepoService(repos, releases, users, audit, git, cfg)
   val packages = new PackageService(packageStore, new OciStore(xa), repos, audit, blobs, cfg)
@@ -54,6 +61,22 @@ final class Wiring(xa: Transactor[IO],
   val mirrorStore = new MirrorStore(xa)
   val lfsObjects = new LfsObjects(lfsStore, blobs, cfg)
   val mirrors = new MirrorService(mirrorStore, repos, git, push, audit, box, hookPolicy, maxPushBytes, lfsObjects)
+  val depsStore = new DepsStore(xa)
+  val deps = new DepsService(
+    depsStore,
+    repos,
+    users,
+    pulls,
+    pullSvc,
+    push,
+    notes,
+    hooks,
+    payloads,
+    audit,
+    git,
+    new DepsSources(depsClient, depsCfg),
+    depsCfg
+  )
 
   val api: HttpRoutes[IO] =
     new AuthRoutes(oidc, users, audit, sessions, cfg).routes <+>
@@ -62,7 +85,9 @@ final class Wiring(xa: Transactor[IO],
       new NotificationRoutes(notificationStore, sessions).routes <+>
       new RepoRoutes(repos, repoSvc, audit, git, mirrors, lfsStore, cfg.lfsQuotaBytes, access, sessions).routes <+>
       new MirrorRoutes(mirrorStore, mirrors, audit, access, sessions).routes <+>
+      new DepsRoutes(deps, access, sessions).routes <+>
       new CodeRoutes(repos, users, ciStore, git, push, lfsStore, blobs, cfg, access, sessions).routes <+>
+      new SearchRoutes(search, access, sessions).routes <+>
       new PullRoutes(pulls, pullSvc, push, autoMerge, new Suggester(pulls, repos, git, push, cfg), access, sessions)
         .routes <+>
       new CiRoutes(ciStore, pulls, ci, git, audit, box, access, sessions).routes <+>
@@ -86,4 +111,11 @@ final class Wiring(xa: Transactor[IO],
     new LfsRoutes(auth, lfsStore, lfsObjects, blobs, cfg).routes <+>
       new GitHttpRoutes(auth, repos, git, push, maxPushBytes).routes
   }
+}
+
+object Wiring {
+
+  /** 外へつながないクライアント（依存の見張りの問い合わせは失敗する）。 */
+  val offline: Client[IO] =
+    Client[IO](_ => Resource.raiseError[IO, org.http4s.Response[IO], Throwable](new java.io.IOException("外への接続は無効です")))
 }

@@ -51,6 +51,24 @@ object ApiCatalog {
     Endpoint("GET", "/api/repos/{repo}/raw?ref=&path=", "ファイルの中身そのもの"),
     Endpoint("GET", "/api/repos/{repo}/blame?ref=&path=", "各行を最後に変えたコミット"),
     Endpoint("GET", "/api/repos/{repo}/search?q=&ref=&path=", "中身の全文検索（大文字・小文字を区別しない。q は 2 文字以上）"),
+    Endpoint(
+      "GET",
+      "/api/search/code?q=&regex=&case=&word=&repo=&namespace=&path=&lang=&branch=&ref=&context=&page=&limit=",
+      "全リポジトリの横断のコード検索（見られるリポジトリだけ。path は glob、ref は repo を 1 つにしたときだけ）"
+    ),
+    Endpoint(
+      "GET",
+      "/api/search/symbols?q=&kind=&ignoreCase=&repo=&namespace=&path=&lang=&page=&limit=",
+      "定義（class・def・create table など）を名前で探す（q は 名前 か 入れ物.名前）"
+    ),
+    Endpoint(
+      "GET",
+      "/api/search/references?q=&repo=&namespace=&path=&lang=&context=&page=&limit=",
+      "使用箇所（名前の単語の一致。定義の行は除く）とリポジトリごとの数・定義"
+    ),
+    Endpoint("GET", "/api/repos/{repo}/search/index", "コード検索の索引の状態と、索引にするブランチ"),
+    Endpoint("PUT", "/api/repos/{repo}/search/index", "既定のブランチのほかに索引にするブランチ {branches}（管理者）"),
+    Endpoint("POST", "/api/repos/{repo}/search/index/rebuild", "索引を作り直す（管理者）"),
     Endpoint("GET", "/api/repos/{repo}/paths?ref=", "ファイルのパスの一覧"),
     Endpoint("GET", "/api/repos/{repo}/commits?ref=&path=&skip=&limit=", "コミットの履歴"),
     Endpoint("GET", "/api/repos/{repo}/commits/{sha}", "コミットの内容と差分・CI の状態"),
@@ -96,6 +114,13 @@ object ApiCatalog {
     Endpoint("PUT", "/api/repos/{repo}/mirror", "取り込み・ミラーを設定する（管理者） {url, username?, token?, intervalMinutes?}"),
     Endpoint("DELETE", "/api/repos/{repo}/mirror", "ミラーをやめる（管理者）"),
     Endpoint("POST", "/api/repos/{repo}/mirror/sync", "いま取ってくる（書き込み権限）"),
+    Endpoint("GET", "/api/repos/{repo}/deps", "依存の一覧・新しい版・脆弱性・更新の PR・見張りの設定"),
+    Endpoint(
+      "PUT",
+      "/api/repos/{repo}/deps/settings",
+      "依存の見張りの設定（管理者） {enabled, openPrs, ignore: [名前か * を含むパターン], intervalHours: 1〜720}"
+    ),
+    Endpoint("POST", "/api/repos/{repo}/deps/check", "依存をいま確かめる（書き込み権限。見張りが有効なとき）"),
     Endpoint(
       "GET",
       "/api/repos/{repo}/jobs/{id}/log?from=&tail=",

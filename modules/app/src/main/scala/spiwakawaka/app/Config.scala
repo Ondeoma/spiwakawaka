@@ -43,6 +43,7 @@ object Config {
       )
       clients <-
         OAuthClient.fromEnv(OAuthClient.Rules(itemError = oauthItemError, scopeError = Some(_ => oauthItemError)))
+      deps <- depsConfig
     } yield AppConfig(
       port = int("HTTP_PORT").getOrElse(8080),
       db = DbConfig(dbUrl, dbUser, dbPass, int("DATABASE_POOL_SIZE").getOrElse(10)),
@@ -83,10 +84,50 @@ object Config {
       ),
       runnerBootstrapToken = opt("RUNNER_BOOTSTRAP_TOKEN").filter(_.length >= 16),
       hookPolicy = hookPolicy,
+      deps = deps,
+      search = SearchConfig(
+        maxFileBytes = long("SEARCH_MAX_FILE_KB").filter(_ > 0).fold(SearchConfig().maxFileBytes)(_ * 1024),
+        maxFiles = int("SEARCH_MAX_FILES").filter(_ > 0).getOrElse(SearchConfig().maxFiles),
+        timeout = int("SEARCH_TIMEOUT_SECONDS").filter(_ > 0).fold(SearchConfig().timeout)(s =>
+          scala.concurrent.duration.Duration(s.toLong, "s")
+        ),
+        maxConcurrent = int("SEARCH_MAX_CONCURRENT").filter(_ > 0).getOrElse(SearchConfig().maxConcurrent)
+      ),
       nodeId = opt("NODE_ID").getOrElse(java.net.InetAddress.getLocalHost.getHostName + "-" +
         java.util.UUID.randomUUID().toString.take(8))
     )).left.map(new IllegalArgumentException(_))
   )
+
+  /**
+   * 依存の見張り（DEPS_*）。問い合わせる先（DEPS_MAVEN_URL など）のホストは DEPS_HOSTS に入っていなければならない
+   * （DEPS_HOSTS のホストは内部のアドレスでもつなぐ。社内のミラーを使うとき）。
+   */
+  private def depsConfig: Either[String, DepsConfig] = {
+    val d = DepsConfig()
+    val hosts = Option(list("DEPS_HOSTS")).filter(_.nonEmpty).map(_.map(_.toLowerCase).toSet).getOrElse(d.hosts)
+    val c = DepsConfig(
+      hosts = hosts,
+      mavenUrl = opt("DEPS_MAVEN_URL").getOrElse(d.mavenUrl),
+      npmUrl = opt("DEPS_NPM_URL").getOrElse(d.npmUrl),
+      osvUrl = opt("DEPS_OSV_URL").getOrElse(d.osvUrl),
+      maxResponseBytes = long("DEPS_MAX_RESPONSE_MB").filter(_ > 0).fold(d.maxResponseBytes)(_ * 1024 * 1024),
+      timeout = int("DEPS_TIMEOUT_SECONDS").filter(_ > 0).fold(d.timeout)(s =>
+        scala.concurrent.duration.Duration(s.toLong, "s")
+      ),
+      intervalHours = int("DEPS_INTERVAL_HOURS").filter(h => h >= 1 && h <= 720).getOrElse(d.intervalHours),
+      maxOpenPrs = int("DEPS_MAX_OPEN_PRS").filter(_ >= 0).getOrElse(d.maxOpenPrs)
+    )
+    val bad = List(c.mavenUrl, c.npmUrl, c.osvUrl).filterNot(u =>
+      scala.util.Try(new java.net.URI(u)).toOption.exists(x =>
+        x.getScheme == "https" && Option(x.getHost).exists(h => hosts.contains(h.toLowerCase))
+      )
+    )
+    Either.cond(
+      bad.isEmpty,
+      c,
+      s"DEPS_MAVEN_URL・DEPS_NPM_URL・DEPS_OSV_URL は https:// で、ホストを DEPS_HOSTS に入れてください: ${bad.mkString(", ")}"
+    )
+  }
 
   private def list(k: String): List[String] = opt(k).toList.flatMap(_.split(',').map(_.trim).filter(_.nonEmpty))
 }

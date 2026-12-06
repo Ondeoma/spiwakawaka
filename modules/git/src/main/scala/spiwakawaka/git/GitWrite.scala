@@ -138,12 +138,14 @@ object GitWrite {
                  message: String,
                  who: PersonIdent): RefResult = commitFiles(r, branch, parent, Map(path -> content), message, who)
 
+  /** newBranch なら、まだ無いブランチを作る（parent の上にコミットを積む）。 */
   def commitFiles(r: Repository,
                   branch: String,
                   parent: Option[ObjectId],
                   files: Map[String, Option[Array[Byte]]],
                   message: String,
-                  who: PersonIdent): RefResult =
+                  who: PersonIdent,
+                  newBranch: Boolean = false): RefResult =
     Using.resource(r.newObjectInserter()) { ins =>
       val dc = DirCache.newInCore()
       val b = dc.builder()
@@ -174,7 +176,7 @@ object GitWrite {
       b.finish()
       val id = insertCommit(ins, dc.writeTree(ins), parent.toList, who, message)
       ins.flush()
-      moveRef(r, Constants.R_HEADS + branch, parent, Some(id), force = false)
+      moveRef(r, Constants.R_HEADS + branch, if newBranch then None else parent, Some(id), force = false)
     }
 
   /** 注釈付きのタグを作る（message が None なら軽量のタグ）。 */

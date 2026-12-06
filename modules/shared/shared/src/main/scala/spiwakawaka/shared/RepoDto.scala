@@ -475,13 +475,15 @@ object HookEvent {
   val Review = "review"
   val Ci = "ci"
   val Release = "release"
-  val all: List[String] = List(Push, PullRequest, Review, Ci, Release)
+  val Vulnerability = "vulnerability"
+  val all: List[String] = List(Push, PullRequest, Review, Ci, Release, Vulnerability)
   def label(e: String): String = e match {
     case Push => "push・ブランチ・タグ"
     case PullRequest => "プルリクエスト"
     case Review => "レビュー・コメント"
     case Ci => "CI の結果"
     case Release => "リリース"
+    case Vulnerability => "依存の脆弱性"
     case _ => e
   }
 }

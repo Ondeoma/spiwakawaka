@@ -23,7 +23,10 @@ object ApiTestEnv {
 
   val BootstrapToken = "test-runner-bootstrap-token"
 
-  def resource(xa: doobie.Transactor[IO]): Resource[IO, ApiTestEnv] =
+  /** depsClient は依存の見張りが外へ問い合わせるクライアント（偽のレジストリ・OSV を渡す）。searchCfg はコード検索の上限。 */
+  def resource(xa: doobie.Transactor[IO],
+               depsClient: Client[IO] = Wiring.offline,
+               searchCfg: SearchConfig = SearchConfig()): Resource[IO, ApiTestEnv] =
     for {
       (git, blobs) <- GitTestEnv.resource(xa)
       seen <- Resource.eval(Ref.of[IO, List[(Headers, String)]](Nil))
@@ -56,7 +59,9 @@ object ApiTestEnv {
         hookClient,
         NetGuard.Policy.allowAll,
         Some(BootstrapToken),
-        64L * 1024 * 1024
+        64L * 1024 * 1024,
+        depsClient = depsClient,
+        searchCfg = searchCfg
       )
       _ <- Resource.eval(app.complete((w.packageRoutes <+> w.api <+> w.gitRoutes).orNotFound))
     } yield ApiTestEnv(w, url, seen)

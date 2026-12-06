@@ -47,7 +47,8 @@
 
 ### 2.2 PostgreSQL・S3
 
-- PostgreSQL 17（拡張は要りません）。スキーマは起動時に Flyway が作ります。冗長構成の接続文字列の例:
+- PostgreSQL 17。スキーマは起動時に Flyway が作ります。コード検索に拡張 `pg_trgm`（contrib に含まれる。信頼された拡張なので DB の持ち主が作れる）を使います。
+  作れない環境でもマイグレーションは通り、検索は三文字組の索引なしで動きます（遅くなるだけ）。冗長構成の接続文字列の例:
   `jdbc:postgresql://db1:5432,db2:5432,db3:5432/spiwakawaka?targetServerType=primary`
 - S3 互換ストレージにバケット（既定 `spiwakawaka`）を作り、アクセスキーを `S3_*` に書きます。
 
@@ -121,6 +122,23 @@ WantedBy=default.target
 - npm の publish は tarball を base64 で JSON に入れて送るので、本文は `MAX_PACKAGE_MB` の 4/3 倍＋1 MB まで受けます。
 - コンテナのレジストリ（`/v2/`）は `PUBLIC_URL` のホストの直下に要ります。前段で `/v2/` を app に振り分けてください。
 
+### 依存の見張り
+
+- 依存の見張りを有効にしたリポジトリを、2 分ごとに 1 つのノードが拾って確かめます（リポジトリごとの間隔。既定 `DEPS_INTERVAL_HOURS`）。
+- app のノードから `DEPS_HOSTS` のホスト（既定 `repo1.maven.org`・`registry.npmjs.org`・`api.osv.dev`・`github.com`）へ、外向きの https を通してください。
+  外へ出られない環境では、社内のミラーを `DEPS_MAVEN_URL`・`DEPS_NPM_URL`・`DEPS_OSV_URL` に書き、そのホストを `DEPS_HOSTS` に入れます。
+- 失敗はリポジトリの「依存」のタブに出て、ログには `SPIWAKAWAKA-9114`〜`9116` が出ます。
+- 更新のプルリクエストは、無効のユーザー「依存の更新（spiwakawaka）」（`spiwakawaka-deps`）が作ります。ログインはできません。
+
+### コード検索
+
+- 各リポジトリの既定のブランチの索引を PostgreSQL（`search_file`・`search_symbol`）に置きます。大きさは、索引にしたファイルの中身の合計
+  （リポジトリの設定の「検索」に出る）と、その 2 倍ほどの三文字組の索引です。初めて入れたときは、1 分ごとの定期処理が全部のリポジトリの索引を順に作ります。
+- push の後は、受けたノードが変わったファイルだけを入れ替えます。索引を作れなかったときはログに `SPIWAKAWAKA-9117` が出て、10 分後にやり直します。
+- 検索の上限: `SEARCH_TIMEOUT_SECONDS`（SQL の時間。既定 10 秒）・`SEARCH_MAX_CONCURRENT`（ノードごとの同時の数。既定 8）・
+  `SEARCH_MAX_FILE_KB`（中身を入れるファイルの大きさ。既定 1024）・`SEARCH_MAX_FILES`（1 つのブランチのファイルの数。既定 5 万）。
+- `spiwakawaka.search.pending` が減らないときは、索引を作る処理が止まっています（ログの `SPIWAKAWAKA-9117`）。
+
 ### 掃除
 
 CI のログ（90 日）、Webhook の送信の記録（30 日）、操作の記録（365 日）、リポジトリのイベント（365 日）を 1 時間ごとに消します。
@@ -133,6 +151,7 @@ CI のログ（90 日）、Webhook の送信の記録（30 日）、操作の記
 | `spiwakawaka.ci.runners_online` | 0 になったら CI が動かない |
 | `spiwakawaka.hooks.pending` | Webhook・stui への送信が詰まっている |
 | `spiwakawaka.blob_trash.pending` | S3 から消す待ちが減らない（S3 の障害） |
+| `spiwakawaka.search.pending` | コード検索の索引を作る待ちが減らない |
 | `spiwakawaka.storage.git_bytes` / `spiwakawaka.storage.package_bytes` / `spiwakawaka.repos.total` | 容量の見通し |
 | `spiwakawaka.pushes` / `spiwakawaka.git.requests` / `spiwakawaka.ci.runs` / `spiwakawaka.ci.finished` | 利用の量と CI の結果 |
 | ログの `SPIWAKAWAKA-xxxx` | エラーのコード（`modules/core/.../ErrorCode.scala`） |

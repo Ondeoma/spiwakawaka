@@ -97,6 +97,60 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
     s"- #${p.hcursor.get[Int]("number").getOrElse(0)} ${s(p, "title")}（${s(p, "sourceBranch")} → ${s(p, "targetBranch")}、" +
       s"${s(p, "state")}、${p.hcursor.downField("author").get[String]("name").getOrElse("")}）"
 
+  /** 横断の検索の絞り込みの引数。 */
+  private val searchArgs: List[(String, Json)] = List(
+    "repo" -> str("リポジトリで絞る（名前空間/名前。カンマ区切りで複数）"),
+    "namespace" -> str("名前空間で絞る"),
+    "path" -> str("パスの glob で絞る（例: modules/**/*.scala・*.sql・src/main。カンマ区切りで複数）"),
+    "lang" -> str("言語で絞る（scala・st・typescript・javascript・sql・java・kotlin・go・rust・python・shell・markdown など）"),
+    "page" -> int("ページ（1 から）"),
+    "limit" -> int("1 ページの数（既定 20、最大 100）")
+  )
+
+  private def searchQuery(a: ACursor, u: Uri): Uri =
+    List("repo", "namespace", "path", "lang").foldLeft(u)((x, k) => x.withOptionQueryParam(k, opt(a, k)))
+      .withOptionQueryParam("page", a.get[Int]("page").toOption)
+      .withOptionQueryParam("limit", a.get[Int]("limit").toOption)
+
+  private def symbolLine(x: Json): String = {
+    val c = x.hcursor
+    val name = c.get[String]("container").toOption.fold(s(x, "name"))(k => s"$k.${s(x, "name")}")
+    s"- ${s(x, "repo")}:${s(x, "path")}:${c.get[Int]("line").getOrElse(0)} [${s(x, "kind")}] $name — ${s(x, "text")}"
+  }
+
+  private def pendingNote(d: Json): List[String] =
+    d.hcursor.downField("pending").as[List[String]].getOrElse(Nil).filter(_.nonEmpty) match {
+      case Nil => Nil
+      case ps => List(s"※ 索引を作っている途中のリポジトリがあります（結果に入らないか古いことがあります）: ${ps.mkString(", ")}")
+    }
+
+  /** 文字列・使用箇所の検索の結果を文にする（合った行は「行: 」、前後の行は「行- 」）。 */
+  private def hitsText(d: Json): String = {
+    val c = d.hcursor
+    val hits = c.downField("hits").as[List[Json]].getOrElse(Nil)
+    val files = c.get[Int]("files").getOrElse(0)
+    val head = s"${files} ファイル${if c.get[Boolean]("capped").getOrElse(false) then "以上" else ""}" +
+      s"（${c.get[Int]("page").getOrElse(1)} ページ目${
+          if c.get[Boolean]("more").getOrElse(false) then "。続きは page で" else ""
+        }）"
+    val body = hits.map { h =>
+      val hc = h.hcursor
+      val lines = hc.downField("lines").as[List[Json]].getOrElse(Nil)
+      var prev = 0
+      val ls = lines.flatMap { l =>
+        val n = l.hcursor.get[Int]("line").getOrElse(0)
+        val gap = Option.when(prev > 0 && n > prev + 1)("  …").toList
+        prev = n
+        gap :+ s"  $n${if l.hcursor.get[Boolean]("hit").getOrElse(false) then ":" else "-"} ${s(l, "text")}"
+      }
+      val more = hc.get[Int]("more").getOrElse(0)
+      (s"# ${s(h, "repo")}:${s(h, "path")}（${s(h, "branch")}）" :: ls ++ Option.when(more > 0)(s"  …ほか $more 行").toList)
+        .mkString("\n")
+    }
+    ((if hits.isEmpty && files == 0 then List("見つかりませんでした") else head :: body) ++ pendingNote(d) ++
+      c.downField("notes").as[List[String]].getOrElse(Nil).map("※ " + _)).mkString("\n")
+  }
+
   private val tools: List[Tool] = List(
     Tool("get_me", "自分（このトークンの持ち主）の情報・グループ・トークンのスコープ。", schema(Nil), readOnly = true)((call, _) =>
       call(Method.GET, McpCaller.path("api", "me")).asText
@@ -176,36 +230,76 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
     },
     Tool(
       "search_code",
-      "リポジトリの中身を全文検索する（大文字・小文字を区別しない。正規表現は使えない）。合った行を、ファイルごとに返す。",
+      "全リポジトリ（見られるものだけ）のコードを横断で検索する。文字列（既定は大文字・小文字を区別しない）・単語・正規表現。" +
+        "リポジトリ・名前空間・パスの glob・言語で絞れる。合った行と前後の行を、ファイルごとに返す（索引は各リポジトリの既定のブランチ）。",
       schema(
-        List("repo", "query"),
-        "repo" -> str(repoArg),
-        "query" -> str("探す文字列（2 文字以上）"),
-        "ref" -> str("ブランチ・タグ・コミット（既定のブランチ）"),
-        "path" -> str("ディレクトリで絞る")
+        List("query"),
+        (("query" -> str("探す文字列（正規表現なら regex: true）")) ::
+          ("regex" -> bool("正規表現（Java の書き方。\\b も使える）")) ::
+          ("caseSensitive" -> bool("大文字・小文字を区別する")) ::
+          ("word" -> bool("単語として一致するものだけ")) ::
+          ("ref" -> str("ブランチ・タグ・コミット（repo を 1 つにしたときだけ。索引の無いものはファイルを直接読む）")) ::
+          ("context" -> int("前後に付ける行の数（0〜5、既定 2）")) :: searchArgs)*
       ),
       readOnly = true
     ) { (call, a) =>
-      (repoPath(a, "search"), need(a, "query")).tupled.withArgs((u, q) =>
-        call(
-          Method.GET,
-          u.withQueryParam(
-            "q",
-            q
-          ).withOptionQueryParam("ref", opt(a, "ref")).withOptionQueryParam("path", opt(a, "path"))
-        ).map(_.map { d =>
-          val files = d.hcursor.downField("files").as[List[Json]].getOrElse(Nil)
-          if files.isEmpty then "見つかりませんでした"
-          else
-            files.map { f =>
-              val ls = f.hcursor.downField("lines").as[List[Json]].getOrElse(Nil)
-                .map(l => s"  ${l.hcursor.get[Int]("line").getOrElse(0)}: ${s(l, "text")}")
-              val more = f.hcursor.get[Int]("more").getOrElse(0)
-              (s"# ${s(f, "path")}" :: ls ++ Option.when(more > 0)(s"  …ほか $more 行").toList).mkString("\n")
-            }.mkString("\n") +
-              (if d.hcursor.get[Boolean]("truncated").getOrElse(false) then "\n（上限で打ち切りました。path で絞ってください）" else "")
+      need(a, "query").withArgs { q =>
+        val u = searchQuery(a, McpCaller.path("api", "search", "code").withQueryParam("q", q))
+          .withQueryParam("regex", a.get[Boolean]("regex").getOrElse(false))
+          .withQueryParam("case", a.get[Boolean]("caseSensitive").getOrElse(false))
+          .withQueryParam("word", a.get[Boolean]("word").getOrElse(false))
+          .withOptionQueryParam("ref", opt(a, "ref"))
+        call(Method.GET, u).map(_.map(hitsText))
+      }
+    },
+    Tool(
+      "find_symbol",
+      "定義（Scala の class・trait・object・enum・def・val・given・type、JS/TS の function・class・const、SQL の create table など）を" +
+        "名前で全リポジトリから探す。`Errors.respond` のように 入れ物.名前 でもよい。",
+      schema(
+        List("name"),
+        (("name" -> str("名前（例: NetGuard・Errors.respond・repo_deps）")) ::
+          ("kind" -> str("種類で絞る（class・object・def・val・table など）")) ::
+          ("ignoreCase" -> bool("大文字・小文字を区別しない")) :: searchArgs)*
+      ),
+      readOnly = true
+    ) { (call, a) =>
+      need(a, "name").withArgs { n =>
+        val u = searchQuery(a, McpCaller.path("api", "search", "symbols").withQueryParam("q", n))
+          .withOptionQueryParam("kind", opt(a, "kind"))
+          .withQueryParam("ignoreCase", a.get[Boolean]("ignoreCase").getOrElse(false))
+        call(Method.GET, u).map(_.map { d =>
+          val xs = d.hcursor.downField("symbols").as[List[Json]].getOrElse(Nil)
+          val more = d.hcursor.get[Boolean]("more").getOrElse(false)
+          (if xs.isEmpty then List("見つかりませんでした") else xs.map(symbolLine)) ++
+            Option.when(more)("（続きがあります。page で次のページ）").toList ++ pendingNote(d)
+        }.map(_.mkString("\n")))
+      }
+    },
+    Tool(
+      "find_references",
+      "名前の使用箇所を全リポジトリから探す（単語の一致。定義の行は除く）。リポジトリごとの数のまとめと、名前の定義の場所も返す。" +
+        "共通ライブラリ（sbirds-lib など）を変える前に、どのサービスのどこが使っているかを確かめるのに使う。",
+      schema(
+        List("name"),
+        (("name" -> str("名前（例: NetGuard・Errors.respond）。入れ物.名前 にすると、その書き方の使用箇所だけ")) ::
+          ("context" -> int("前後に付ける行の数（0〜5、既定 1）")) :: searchArgs)*
+      ),
+      readOnly = true
+    ) { (call, a) =>
+      need(a, "name").withArgs { n =>
+        val u = searchQuery(a, McpCaller.path("api", "search", "references").withQueryParam("q", n))
+          .withQueryParam("context", a.get[Int]("context").getOrElse(1))
+        call(Method.GET, u).map(_.map { d =>
+          val c = d.hcursor
+          val defs = c.downField("definitions").as[List[Json]].getOrElse(Nil)
+          val repos = c.downField("repos").as[List[Json]].getOrElse(Nil)
+          ((s"## 定義（${defs.size} 件）" :: (if defs.isEmpty then List("（索引の中に見つかりません）") else defs.map(symbolLine))) ++
+            (s"## リポジトリごとの使用箇所（${repos.size} リポジトリ）" :: repos.map(r =>
+              s"- ${s(r, "repo")}: ${r.hcursor.get[Int]("files").getOrElse(0)} ファイル・${r.hcursor.get[Int]("hits").getOrElse(0)} か所"
+            )) ++ List("## 使用箇所", hitsText(d))).mkString("\n")
         })
-      )
+      }
     },
     Tool(
       "list_commits",
@@ -537,6 +631,48 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
       }
     },
     Tool(
+      "get_dependencies",
+      "リポジトリの依存（build.sbt・plugins.sbt・build.properties・package.json・Dockerfile）の今の版と新しい版、" +
+        "脆弱性（OSV。重大度・概要・直る版）、更新のプルリクエスト、最後に確かめた時刻。依存の見張りを有効にしたリポジトリだけ結果がある。",
+      schema(
+        List("repo"),
+        "repo" -> str(repoArg),
+        "outdatedOnly" -> Json.obj("type" -> "boolean".asJson, "description" -> "新しい版のあるものだけ".asJson)
+      ),
+      readOnly = true
+    ) { (call, a) =>
+      val outdated = a.get[Boolean]("outdatedOnly").getOrElse(false)
+      repoPath(a, "deps").withArgs(u =>
+        call(Method.GET, u).map(_.map { d =>
+          val c = d.hcursor
+          val enabled = c.downField("settings").get[Boolean]("enabled").getOrElse(false)
+          val deps = c.downField("deps").as[List[Json]].getOrElse(Nil).filter(x =>
+            !outdated || x.hcursor.get[String]("latest").isRight
+          ).map { x =>
+            val h = x.hcursor
+            val latest = h.get[String]("latest").toOption.fold("最新")(l => s"→ $l")
+            val pull = h.downField("pull").get[Int]("number").toOption.fold("")(n => s"、PR #$n")
+            val note = h.get[String]("note").toOption.fold("")(n => s"（$n）")
+            s"- ${s(x, "name")} ${s(x, "version")} $latest（${s(x, "kind")}、${s(x, "file")}:${h.get[Int]("line").getOrElse(0)}$pull）$note"
+          }
+          val vulns = c.downField("vulns").as[List[Json]].getOrElse(Nil).map { v =>
+            val h = v.hcursor
+            val fixed = h.get[List[String]]("fixed").getOrElse(Nil)
+            s"- ${s(v, "id")} [${s(v, "severity")}] ${s(v, "pkg")} ${s(v, "version")}" +
+              (if fixed.isEmpty then "（直る版なし）" else s"（${fixed.head} で直る）") +
+              (if h.get[Boolean]("direct").getOrElse(true) then "" else "（間接の依存）") +
+              s" ${s(v, "summary")} ${s(v, "url")}"
+          }
+          if !enabled then "依存の見張りは有効になっていません（リポジトリの設定の「依存」で有効にします）"
+          else
+            (List(s"最後に確かめた時刻: ${c.get[String]("checkedAt").getOrElse("まだ")}") ++
+              c.get[String]("error").toOption.map(e => s"失敗: $e").toList ++
+              (s"## 依存（${deps.size} 件）" :: deps) ++ (s"## 脆弱性（${vulns.size} 件）" :: vulns) ++
+              c.downField("notes").as[List[String]].getOrElse(Nil).map("※ " + _)).mkString("\n")
+        })
+      )
+    },
+    Tool(
       "list_api_endpoints",
       "REST API の一覧。専用のツールがない操作（ブランチ・タグ・リリース・メンバー・Webhook など）は call_api で行える。",
       schema(Nil),
@@ -591,6 +727,8 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
         "リポジトリは 名前空間/名前 で指定します。list_repos で探し、list_tree・read_file でコードを読み、list_commits・get_commit・compare で履歴と差分を見ます。" +
         "プルリクエストは list_pulls・get_pull で読み、create_pull・comment_pull・review_pull・merge_pull で操作します。CI は list_runs・get_run_log。" +
         "パッケージ（Maven のライブラリなど）は list_packages・get_package で版と使い方を調べます。" +
+        "全リポジトリの横断のコード検索は search_code、定義は find_symbol、使用箇所（どのサービスのどこが使っているか）は find_references。" +
+        "依存の新しい版と脆弱性は get_dependencies で見ます。" +
         "専用のツールがない操作は list_api_endpoints で REST API を調べ、call_api で行えます。権限はこのトークンの持ち主と同じです。"
   }
 }

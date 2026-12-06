@@ -26,9 +26,22 @@ trait DbSuite extends CatsEffectSuite {
   protected val xaFixture = ResourceSuiteLocalFixture(
     "xa",
     dbCfg.fold(Resource.eval(IO.raiseError[doobie.Transactor[IO]](new RuntimeException("no db"))))(c =>
-      Resource.eval(Database.migrate(c)) *> Database.transactor(c, telemetry = false)
+      Resource.eval(migrateTestDb(c)) *> Database.transactor(c, telemetry = false)
     )
   )
+
+  /**
+   * テスト用の DB をマイグレーションする。まだ本番に出していないマイグレーションを書き換えて、適用済みの内容と食い違ったときは、
+   * テスト用の DB（名前が _test で終わるもの）に限って中身を消して作り直す。
+   */
+  private def migrateTestDb(c: DbConfig): IO[Int] =
+    Database.migrate(c).handleErrorWith {
+      case e: org.flywaydb.core.api.exception.FlywayValidateException if c.url.matches(".*/[\\w-]+_test(\\?.*)?$") =>
+        IO.blocking(
+          org.flywaydb.core.Flyway.configure().dataSource(c.url, c.user, c.password).cleanDisabled(false).load().clean()
+        ) *> Database.migrate(c)
+      case e => IO.raiseError(e)
+    }
 
   override def munitFixtures = if dbCfg.isDefined then List(xaFixture) else Nil
 

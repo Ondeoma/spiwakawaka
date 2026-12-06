@@ -30,6 +30,10 @@ object Paths {
     s"/$full/compare/${this.ref(base)}...${this.ref(head)}"
   def search(full: String, q: String, ref: Option[String] = None, path: Option[String] = None): String =
     s"/$full/search?q=${param(q)}" + ref.fold("")(r => s"&ref=${param(r)}") + path.fold("")(p => s"&path=${param(p)}")
+
+  /** 全リポジトリの横断のコード検索（more は type・repo・path などのクエリ）。 */
+  def codeSearch(q: String, more: (String, String)*): String =
+    s"/search?q=${param(q)}" + more.map((k, v) => s"&$k=${param(v)}").mkString
   def pulls(full: String): String = s"/$full/pulls"
   def pull(full: String, n: Int): String = s"/$full/pulls/$n"
   def runs(full: String): String = s"/$full/runs"
@@ -38,6 +42,7 @@ object Paths {
   def release(full: String, tag: String): String = s"/$full/releases/tag/${ref(tag)}"
   def settings(full: String): String = s"/$full/settings"
   def packages(full: String): String = s"/$full/packages"
+  def deps(full: String): String = s"/$full/deps"
 
   /** パッケージ（名前は : や / を含むので 1 つの部品に書く）。 */
   def pkg(ns: String, tpe: String, name: String): String = s"/packages/$ns/$tpe/${ref(name)}"

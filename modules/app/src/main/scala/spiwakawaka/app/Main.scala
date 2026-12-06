@@ -41,6 +41,8 @@ final case class AppConfig(port: Int,
                            git: GitConfig,
                            runnerBootstrapToken: Option[String],
                            hookPolicy: NetGuard.Policy,
+                           deps: DepsConfig,
+                           search: SearchConfig,
                            nodeId: String)
 
 object Main extends IOApp.Simple {
@@ -74,6 +76,11 @@ object Main extends IOApp.Simple {
         blobs <- S3BlobStore.resource(cfg.s3).evalTap(_.ensureBucket)
         git <- gitResource(cfg, new GitStore(xa), blobs)
         hookClient <- NetGuard.client(cfg.hookPolicy, 20.seconds)
+        // 依存の見張りの問い合わせ（DEPS_HOSTS のホストだけ。そこは内部のアドレスでも許す）
+        depsPolicy <- Resource.eval(IO.fromEither(
+          NetGuard.Policy.allowList(cfg.deps.hosts.toList).left.map(new IllegalArgumentException(_))
+        ))
+        depsClient <- NetGuard.client(depsPolicy, cfg.deps.timeout)
         w = new Wiring(
           xa,
           blobs,
@@ -83,7 +90,10 @@ object Main extends IOApp.Simple {
           hookClient,
           cfg.hookPolicy,
           cfg.runnerBootstrapToken,
-          cfg.git.maxPushBytes
+          cfg.git.maxPushBytes,
+          cfg.deps,
+          depsClient,
+          cfg.search
         )
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](
@@ -93,6 +103,10 @@ object Main extends IOApp.Simple {
           Periodic.run(1.minute, 1.minute, ErrorCode.CiWatchFailed)(w.ci.reap()),
           // 取り込み・ミラーは行のロックで取り合う（どのノードでも動かす）
           Periodic.run(45.seconds, 30.seconds, ErrorCode.MirrorFailed)(w.mirrors.runDue()),
+          // 依存の見張りも行のロックで取り合う（リポジトリごとに 1 回だけ）
+          Periodic.run(2.minutes, 1.minute, ErrorCode.DepsCheckFailed)(w.deps.runDue()),
+          // コード検索の索引も行（ブランチ）ごとに借りて作る（push のときは受けたノードがすぐ作り始める）
+          Periodic.run(1.minute, 1.minute, ErrorCode.SearchIndexFailed)(w.search.tick()),
           // 自動マージ・定期実行は 1 つのノードだけで動かす
           Periodic.run(20.seconds, 20.seconds, ErrorCode.AutoMergeFailed)(
             lock.exclusive("auto-merge", 5.minutes)(w.autoMerge.runPending())
@@ -205,7 +219,10 @@ object Main extends IOApp.Simple {
       Metrics.gauge("spiwakawaka.storage.package_bytes", "パッケージの中身の大きさ（重複を除く）")(
         q(sql"select coalesce(sum(size), 0) from package_blob")
       ),
-      Metrics.gauge("spiwakawaka.blob_trash.pending", "S3 から消す待ちの中身の数")(q(sql"select count(*) from blob_trash"))
+      Metrics.gauge("spiwakawaka.blob_trash.pending", "S3 から消す待ちの中身の数")(q(sql"select count(*) from blob_trash")),
+      Metrics.gauge("spiwakawaka.search.pending", "コード検索の索引を作る待ち・作っている最中のブランチの数")(
+        q(sql"select count(*) from search_ref where sha is null or next_at <= now() or lease_until is not null")
+      )
     ).sequence_
   }
 

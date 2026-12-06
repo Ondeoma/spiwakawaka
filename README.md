@@ -16,6 +16,11 @@ spiwakawaka は、チームのための Git のホスティングです（Git �
 - **リリース**: タグに説明と添付ファイルを付ける。添付は S3 互換ストレージ（ScalaS3）に置き、公開のリポジトリならログインせずに取れる
 - **パッケージ**: Maven（sbt・Maven・Gradle）・npm・汎用のファイル（curl）と**コンテナ**（OCI。podman・docker）のレジストリ。名前空間ごとに置き、公開範囲・リポジトリへの結び付け・残す版の数を決める。
   中身は S3 に内容のハッシュで置き（同じ中身は 1 つ）、公開した版は上書きできない（`-SNAPSHOT` は上書きできる）。CI のジョブのトークンで publish できる
+- **依存の見張り**: 既定のブランチの `build.sbt`・`project/plugins.sbt`・`project/build.properties`・`package.json`（と `package-lock.json`）・`Dockerfile` から依存を読み、
+  Maven Central・npm・Git のタグで新しい版を、OSV で脆弱性を定期的に調べる（リポジトリの「依存」のタブ）。新しい脆弱性は管理者に通知し、
+  有効にすれば sbt の依存の**更新のプルリクエスト**を専用のボットが作る
+- **横断のコード検索**: 全リポジトリ（見られるものだけ）の既定のブランチから、文字列（大文字・小文字・単語・正規表現）・**定義**（Scala の class・def・val など、
+  JS/TS・SQL の create table など）・**使用箇所**を探す。リポジトリ・名前空間・パスの glob・言語で絞る。索引は PostgreSQL（pg_trgm）に置き、push で変わったファイルだけ入れ替える
 - **ガーベッジコレクション**: 届かなくなったオブジェクトを 1 日おいて捨て、pack をまとめ直す（夜間に自動、画面からも）。push で小さな pack が増えたらまとめる
 - **連携**: コミット・ブランチ・プルリクエストの**タスクキー**（`ABC-123`）を skea のタスクへのリンクにする。
   Webhook（広く使われている署名のヘッダーの形。skea はこれでタスクキーを含むコミット・ブランチ・プルリクエストを拾う）、
@@ -97,6 +102,12 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `MAX_LFS_MB` | Git LFS の 1 つのオブジェクトの上限（既定 5120 MB） |
 | `LFS_QUOTA_MB` | Git LFS のリポジトリごとの合計の上限（既定 10240 MB。0 なら上限なし） |
 | `GC_INTERVAL_HOURS` | 自動の GC の間隔（既定 24 時間） |
+| `DEPS_HOSTS` | 依存の見張りがつなぐホスト（カンマ区切り。既定 `repo1.maven.org,registry.npmjs.org,api.osv.dev,github.com`。ここにないホストにはつながない） |
+| `DEPS_MAVEN_URL` / `DEPS_NPM_URL` / `DEPS_OSV_URL` | 問い合わせ先（既定 Maven Central・npm・OSV。社内のミラーを使うとき。https で、ホストは `DEPS_HOSTS` に入れる） |
+| `DEPS_INTERVAL_HOURS` / `DEPS_MAX_OPEN_PRS` | 確かめる間隔の既定（既定 24 時間。リポジトリごとに変えられる）／リポジトリごとに開いておく更新のプルリクエストの上限（既定 5） |
+| `DEPS_MAX_RESPONSE_MB` / `DEPS_TIMEOUT_SECONDS` | 1 回の応答の大きさと時間の上限（既定 16 MB・30 秒） |
+| `SEARCH_TIMEOUT_SECONDS` / `SEARCH_MAX_CONCURRENT` | コード検索の SQL の時間の上限（既定 10 秒）／ノードごとに同時に動かす検索の数（既定 8） |
+| `SEARCH_MAX_FILE_KB` / `SEARCH_MAX_FILES` | コード検索の索引に中身を入れるファイルの大きさ（既定 1024 KB）／1 つのブランチで索引にするファイルの数（既定 50000） |
 | `RUNNER_BOOTSTRAP_TOKEN` | ランナーの登録に使える固定のトークン（16文字以上。省略して、管理の画面で期限つきの登録トークンを発行してもよい） |
 | `SKEA_URL` / `TASK_KEY_PREFIXES` | タスクキーのリンク先の skea と、拾う接頭辞（カンマ区切り。未設定ならすべて） |
 | `WEBHOOK_ALLOW` / `WEBHOOK_ALLOW_PRIVATE` | Webhook の送り先に許す内部のホスト・CIDR（カンマ区切り）／内部のネットワーク全体を許す（既定では SSRF を防ぐため断る） |
@@ -213,3 +224,6 @@ curl -fLO -u token:$SPW_TOKEN https://git.example.com/api/packages/sbirds/generi
 - **stui**: リポジトリの設定の Webhook で種類を「stui」にし、stui のチャンネルの受信 Webhook の URL を入れます。
 - **skorimako**: `OTEL_EXPORTER_OTLP_ENDPOINT` で送ります。リポジトリの数・push・CI の待ち行列・ランナーの数などのメトリクスも出します。
 - **MCP**: `https://git.example.com/mcp` に、アクセストークンを `Authorization: Bearer` で付けてつなぎます。
+  依存の新しい版と脆弱性は `get_dependencies` で読めます。
+  全リポジトリの横断のコード検索は `search_code`、定義は `find_symbol`、使用箇所は `find_references` です。たとえば sbirds-lib の `NetGuard` を変える前に
+  `find_references`（`name: "NetGuard"`）を呼ぶと、定義の場所・リポジトリごとの数・各サービスの使用箇所の行が返ります。

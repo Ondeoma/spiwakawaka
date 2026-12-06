@@ -226,6 +226,34 @@ final class Payloads(cfg: ApiConfig) {
     s"**[${r.fullName}](${url(Paths.repo(r.fullName))})** リリース [${rel.title}](${url(Paths.release(r.fullName, rel.tag))}) を公開しました"
   )
 
+  /** 依存に新しい脆弱性が見つかった（依存の見張り）。 */
+  def vulnerabilities(r: Repo, vs: List[VulnDto]): HookMessage = HookMessage(
+    HookEvent.Vulnerability,
+    "vulnerability_alert",
+    Json.obj(
+      "action" -> "created".asJson,
+      "alerts" -> vs.map(v =>
+        Json.obj(
+          "id" -> v.id.asJson,
+          "package" -> v.pkg.asJson,
+          "ecosystem" -> v.kind.asJson,
+          "version" -> v.version.asJson,
+          "severity" -> v.severity.asJson,
+          "summary" -> v.summary.asJson,
+          "aliases" -> v.aliases.asJson,
+          "fixed" -> v.fixed.asJson,
+          "direct" -> v.direct.asJson,
+          "url" -> v.url.asJson
+        )
+      ).asJson,
+      "html_url" -> url(Paths.deps(r.fullName)).asJson,
+      "repository" -> repository(r)
+    ),
+    s"**[${r.fullName}](${url(Paths.repo(r.fullName))})** 依存に新しい脆弱性が [${vs.size} 件](${url(Paths.deps(r.fullName))})見つかりました: " +
+      vs.take(5).map(v => s"`${v.pkg}` ${v.id}（${Severity.label(v.severity)}）").mkString("、") +
+      (if vs.size > 5 then " ほか" else "")
+  )
+
   def ping(r: Repo): HookMessage =
     HookMessage(
       "ping",

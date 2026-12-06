@@ -134,8 +134,19 @@ object Api extends sbirds.web.ApiBase {
     delete(r(full) + (if (tag) "/tags" else "/branches") + query("name" -> Some(name)))
   def tree(full: String, ref: Option[String], path: String): Future[TreeDto] =
     get[TreeDto](r(full) + "/tree" + query("ref" -> ref, "path" -> Some(path)))
-  def search(full: String, q: String, ref: Option[String], path: Option[String]): Future[SearchResultDto] =
-    get[SearchResultDto](r(full) + "/search" + query("q" -> Some(q), "ref" -> ref, "path" -> path))
+
+  // ---------------------------------------------------------------- 横断のコード検索（params は q・regex・repo・path など）
+
+  def searchCode(params: List[(String, Option[String])]): Future[CodeSearchDto] =
+    get[CodeSearchDto]("/api/search/code" + query(params*))
+  def searchSymbols(params: List[(String, Option[String])]): Future[SymbolSearchDto] =
+    get[SymbolSearchDto]("/api/search/symbols" + query(params*))
+  def searchReferences(params: List[(String, Option[String])]): Future[CodeSearchDto] =
+    get[CodeSearchDto]("/api/search/references" + query(params*))
+  def searchIndex(full: String): Future[SearchIndexDto] = get[SearchIndexDto](r(full) + "/search/index")
+  def putSearchIndex(full: String, branches: List[String]): Future[SearchIndexDto] =
+    put[SearchIndexDto](r(full) + "/search/index", SearchSettingsReq(branches).asJson)
+  def rebuildSearchIndex(full: String): Future[Unit] = postUnit(r(full) + "/search/index/rebuild")
   def paths(full: String, ref: String): Future[FileListDto] =
     get[FileListDto](r(full) + "/paths" + query("ref" -> Some(ref)))
   def blob(full: String, ref: String, path: String): Future[BlobDto] =
@@ -205,6 +216,10 @@ object Api extends sbirds.web.ApiBase {
   def putMirror(full: String, m: MirrorReq): Future[MirrorDto] = put[MirrorDto](r(full) + "/mirror", m.asJson)
   def deleteMirror(full: String): Future[Unit] = delete(r(full) + "/mirror")
   def syncMirror(full: String): Future[Unit] = postUnit(r(full) + "/mirror/sync")
+  def deps(full: String): Future[DepsDto] = get[DepsDto](r(full) + "/deps")
+  def putDepsSettings(full: String, d: DepsSettingsDto): Future[DepsSettingsDto] =
+    put[DepsSettingsDto](r(full) + "/deps/settings", d.asJson)
+  def checkDeps(full: String): Future[Unit] = postUnit(r(full) + "/deps/check")
 
   // ---------------------------------------------------------------- リリース・Webhook
 

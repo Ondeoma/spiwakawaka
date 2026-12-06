@@ -2,6 +2,7 @@
 import spiwakawaka.web.*
 import spiwakawaka.shared.*
 import spiwakawaka.web.parts.FileFinder
+import spiwakawaka.web.views.CodeSearchView
 import io.github.ondeoma.scalactive.components.routes.RouterComponent
 import org.scalajs.dom
 import io.github.ondeoma.scalactive.facades.URLPatternResult
@@ -53,7 +54,7 @@ def routes(props: Props): PathPatternRoutes = {
     ("tree/:ref", r => CodeView(full = f, at = Some(p(r, "ref")), path = "")),
     ("tree/:ref/:path(.*)", r => CodeView(full = f, at = Some(p(r, "ref")), path = p(r, "path"))),
     ("blob/:ref/:path(.*)", r => BlobView(full = f, at = p(r, "ref"), path = p(r, "path"))),
-    ("search", _ => SearchView(full = f)),
+    ("search", _ => CodeSearchView(repo = Some(f))),
     ("commits/:ref", r => CommitsView(full = f, at = p(r, "ref"))),
     ("commit/:sha", r => CommitView(full = f, sha = p(r, "sha"))),
     ("branches", _ => BranchesView(full = f)),
@@ -64,6 +65,7 @@ def routes(props: Props): PathPatternRoutes = {
     ("runs/:n", r => RunView(full = f, n = r.pathname.groups("n").toIntOption.getOrElse(0))),
     ("releases", _ => ReleasesView(full = f)),
     ("packages", _ => RepoPackagesView(full = f)),
+    ("deps", _ => DepsView(full = f)),
     ("settings", _ => RepoSettings(full = f)),
     (":rest(.*)", _ => spiwakawaka.web.parts.NotFound(home = base(props))),
   )
@@ -79,7 +81,7 @@ def currentRef(props: Props): String = {
     case _ => Store.repo.v.map(_.defaultBranch).getOrElse("main")
   }
 }
-def search(s: State, props: Props): Unit = if (s.q.v.trim.length >= 2) {
+def search(s: State, props: Props): Unit = if (s.q.v.trim.nonEmpty) {
   val r = currentRef(props)
   Router.go(Paths.search(full(props), s.q.v.trim, Option.when(!Store.repo.v.exists(_.defaultBranch == r))(r)))
 }
@@ -128,6 +130,7 @@ def commitsHref(props: Props) = Store.repo.mapC(r => Paths.commits(full(props), 
       <RouterLink :to='base(props) + "/runs"' :class='tabClass(props, "runs")'>CI</RouterLink>
       <RouterLink :to='base(props) + "/releases"' :class='tabClass(props, "releases")'>リリース</RouterLink>
       <RouterLink :to='base(props) + "/packages"' :class='tabClass(props, "packages")'>パッケージ</RouterLink>
+      <RouterLink :to='base(props) + "/deps"' :class='tabClass(props, "deps")'>依存</RouterLink>
       <RouterLink v-if="Store.canAdmin" :to='base(props) + "/settings"' :class='tabClass(props, "settings")'>設定</RouterLink>
     </nav>
   </div>

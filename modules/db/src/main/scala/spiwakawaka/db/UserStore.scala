@@ -66,6 +66,32 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
       )
     )
 
+  /**
+   * 自動で操作する利用者（依存の更新のプルリクエストを作る人など）。無ければ作る。sub は IdP の値と重ならない形
+   * （spiwakawaka:…）にし、無効にしておく（ログイン・トークン・通知の相手にはならない）。
+   */
+  def ensureBot(sub: String, name: String, login: String, email: String): IO[User] = tx(
+    (fr"select" ++ userCols ++ fr"from app_user u where u.sub = $sub").query[User].option.flatMap {
+      case Some(u) => u.pure[ConnectionIO]
+      case None =>
+        freeLogin(login).flatMap(l =>
+          sql"""insert into app_user (id, sub, name, login, email, disabled) values (${UUID.randomUUID()}, $sub, $name, $l, $email, true)
+                on conflict (sub) do update set name = excluded.name
+                returning id, sub, name, login, email, avatar_url, is_admin, disabled""".query[User].unique
+        )
+    }
+  )
+
+  /** グループ（sruru のグループ名）に入っている、使える利用者の id。 */
+  def idsInGroups(names: List[String]): IO[List[UUID]] =
+    names.toNel.fold(IO.pure(List.empty[UUID]))(ns =>
+      tx(
+        (fr"""select distinct m.user_id from group_member m join user_group g on g.id = m.group_id
+              join app_user u on u.id = m.user_id where not u.disabled and""" ++ Fragments.in(fr"g.name", ns))
+          .query[UUID].to[List]
+      )
+    )
+
   def findC(id: UUID): ConnectionIO[Option[User]] =
     (fr"select" ++ userCols ++ fr"from app_user u where u.id = $id").query[User].option
 

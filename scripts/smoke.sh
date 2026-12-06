@@ -37,6 +37,16 @@ git clone -q "$URL_A" "$WORK/app" && ok "clone"
 (cd "$WORK/app" && git checkout -q -b feature/ABC-1 && echo "ABC-1 の変更" > change.txt && git add . && git commit -qm "変更を足す ABC-1" && git push -q origin feature/ABC-1 2>/dev/null)
 [ "$(api "$TA" "$R/branches" | j "sorted(b['name'] for b in d)")" = "['feature/ABC-1', 'main']" ] && ok "ブランチを push する" || ng "ブランチ"
 
+echo "依存の見張り"
+(cd "$WORK/app" && git checkout -q main && printf 'val pgV = "42.2.0"\nlibraryDependencies += "org.postgresql" %% "postgresql" %% pgV\n' > build.sbt \
+  && git add build.sbt && git commit -qm "依存を足す" && git push -q origin main 2>/dev/null)
+[ "$(code "$TA" -X POST "$R/deps/check")" = 409 ] && ok "有効にしていなければ確かめない" || ng "依存の見張りの有効の確認"
+[ "$(api "$TA" -X PUT -d '{"enabled":true,"openPrs":false,"ignore":["vite"],"intervalHours":24}' "$R/deps/settings" | j "d['enabled']")" = True ] && ok "見張りを有効にする" || ng "依存の設定"
+[ "$(code "$TA" -X POST "$R/deps/check")" = 202 ] && ok "いま確かめる" || ng "依存の確認"
+for _ in $(seq 1 30); do [ "$(api "$TA" "$R/deps" | j "d['checkedAt'] is not None")" = True ] && break; sleep 2; done
+[ "$(api "$TA" "$R/deps" | j "[(x['name'], x['version'], x['file'], x['line']) for x in d['deps']]")" = "[('org.postgresql:postgresql', '42.2.0', 'build.sbt', 1)]" ] \
+  && ok "build.sbt の依存を読む（変数経由。新しい版・脆弱性は外につながるときだけ: $(api "$TA" "$R/deps" | j "len(d['vulns'])") 件）" || ng "依存の一覧"
+
 echo "保護ブランチ"
 api "$TA" -d '{"pattern":"main","requirePr":true,"allowForce":false,"allowDelete":false,"requiredApprovals":0,"requiredChecks":[],"adminsBypass":false}' "$R/protections" >/dev/null
 (cd "$WORK/app" && git checkout -q main && echo x >> README.md && git commit -qam "直接の push" && ! git push -q origin main 2>/dev/null) && ok "保護したブランチへの直接の push は断る" || ng "保護ブランチ"
@@ -50,6 +60,20 @@ M=$(code "$TA" -d '{"method":"squash","deleteBranch":true}' "$R/pulls/$N/merge")
 [ "$(api "$TA" "$R/blob?ref=main&path=change.txt" | j "d['text']")" = "ABC-1 の変更" ] && ok "main に入った" || ng "マージの結果"
 [ "$(api "$TA" "$R/search?q=abc-1" | j "[(f['path'], f['lines'][0]['line']) for f in d['files']]")" = "[('change.txt', 1)]" ] && ok "コードを検索する" || ng "コードの検索"
 [ "$(api "$TA" "$R/paths" | j "'change.txt' in d['paths']")" = True ] && ok "ファイルの一覧" || ng "ファイルの一覧"
+
+echo "横断のコード検索"
+HEAD=$(api "$TA" "$R/branches" | j "[b['commit']['sha'] for b in d if b['name'] == 'main'][0]")
+for _ in $(seq 1 30); do [ "$(api "$TA" "$R/search/index" | j "[(r['state'], r['sha']) for r in d['refs'] if r['branch'] == 'main']")" = "[('ready', '$HEAD')]" ] && break; sleep 1; done
+[ "$(api "$TA" "$R/search/index" | j "[r['sha'] for r in d['refs'] if r['state'] == 'ready']")" = "['$HEAD']" ] && ok "push で既定のブランチの索引を作る" || ng "検索の索引"
+S="$BASE/api/search"
+[ "$(api "$TA" "$S/code?q=abc-1&repo=$NS/app" | j "[(h['path'], [l['line'] for l in h['lines'] if l['hit']]) for h in d['hits']]")" = "[('change.txt', [1])]" ] && ok "文字列で探す" || ng "文字列の検索"
+[ "$(api "$TA" "$S/code?q=ABC-%5Cd%2B&regex=1&case=1&repo=$NS/app" | j "[h['path'] for h in d['hits']]")" = "['change.txt']" ] && ok "正規表現で探す" || ng "正規表現の検索"
+[ "$(code "$TA" "$S/code?q=%28unclosed&regex=1")" = 400 ] && ok "正しくない正規表現は 400" || ng "正規表現の誤り"
+[ "$(api "$TA" "$S/symbols?q=pgV&repo=$NS/app" | j "[(x['path'], x['line'], x['kind']) for x in d['symbols']]")" = "[('build.sbt', 1, 'val')]" ] && ok "定義を探す" || ng "定義の検索"
+[ "$(api "$TA" "$S/references?q=pgV&repo=$NS/app" | j "[(h['path'], [l['line'] for l in h['lines'] if l['hit']]) for h in d['hits']]")" = "[('build.sbt', [2])]" ] && ok "使用箇所を探す（定義の行は除く）" || ng "使用箇所の検索"
+[ "$(api "$TB" "$S/code?q=abc-1&repo=$NS/app" | j "d['files']")" = 0 ] && ok "読めないリポジトリは結果に出ない" || ng "検索の権限"
+REFS=$(api "$TA" -H 'Accept: application/json, text/event-stream' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"find_references\",\"arguments\":{\"name\":\"pgV\",\"repo\":\"$NS/app\"}}}" "$BASE/mcp" | j "d['result']['content'][0]['text']")
+echo "$REFS" | grep -q "$NS/app: 1 ファイル・1 か所" && ok "MCP の find_references" || ng "MCP の find_references"
 
 echo "メンバー・公開"
 B_ID=$(curl -sS -b "$B" "$BASE/api/me" | j "d['id']")

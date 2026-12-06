@@ -7,7 +7,7 @@ import spiwakawaka.web.repo.RepoLayout
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
-// 画面全体の枠: ヘッダー（ロゴ・リポジトリの検索・作成・メニュー）とルートごとの画面.
+// 画面全体の枠: ヘッダー（ロゴ・全リポジトリのコードの検索・作成・メニュー）とルートごとの画面.
 // /<名前空間>/<リポジトリ>/… はリポジトリの画面（RepoLayout）. ログインしていなくても公開のリポジトリは見られる.
 case class State(ready: RV[Boolean] = RV(false), menu: RV[Boolean] = RV(false), q: RV[String] = RV(""))
 
@@ -20,6 +20,7 @@ val routes: PathPatternRoutes = List(
   ("/admin", _ => AdminView()),
   ("/login", _ => LoginView()),
   ("/explore", _ => ExploreView()),
+  ("/search", _ => CodeSearchView(repo = None)),
   ("/notifications", _ => NotificationsView()),
   ("/packages", _ => PackagesView()),
   ("/packages/:ns/:tpe/:name", r =>
@@ -44,7 +45,7 @@ def mounted(s: State): Unit = {
   }
 }
 
-def search(s: State): Unit = Router.go("/explore?q=" + Api.enc(s.q.v.trim))
+def search(s: State): Unit = if (s.q.v.trim.nonEmpty) Router.go(spiwakawaka.shared.Paths.codeSearch(s.q.v.trim))
 
 def logout(): Unit = Api.logout().onComplete(r => dom.window.location.href = r.getOrElse("/"))
 
@@ -59,7 +60,7 @@ def framed = bare.mapC(!_)
   <header v-if="framed" class="top">
     <RouterLink to="/" class="logo"><span class="brand"><img :src='AppNames.logo("/logo.svg").v' alt="" height="28">{{ AppNames.self }}</span></RouterLink>
     <form class="search hide-sp" @submit.prevent="search(s)">
-      <input type="search" v-model="s.q" placeholder="リポジトリを探す">
+      <input type="search" v-model="s.q" placeholder="コードを検索（全リポジトリ）">
     </form>
     <RouterLink to="/explore" class="ghost-link hide-sp">一覧</RouterLink>
     <RouterLink to="/packages" class="ghost-link hide-sp">パッケージ</RouterLink>

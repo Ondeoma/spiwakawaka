@@ -20,21 +20,22 @@ final case class RefChange(name: String, old: ObjectId, next: ObjectId) {
 
 /**
  * 参照が動いた後の処理（git push・画面からのマージやファイルの編集）:
- * 出来事・Webhook（skea のタスクキーのリンクもここから）・プルリクエストの先頭・CI の起動・小さな pack のまとめ。
+ * 出来事・Webhook（skea のタスクキーのリンクもここから）・プルリクエストの先頭・CI の起動・小さな pack のまとめ・コード検索の索引。
  */
 final class PushService(repos: RepoStore,
                         git: Git,
                         pulls: PullService,
                         ci: CiService,
                         hooks: HookService,
-                        payloads: Payloads) {
+                        payloads: Payloads,
+                        search: SearchService) {
 
   /** 1 回の push で Webhook に載せるコミットの上限。 */
   private val MaxCommits = 20
 
   def received(repo: Repo, who: Option[User], changes: List[RefChange], runCi: Boolean = true): IO[Unit] =
     (repos.touchPushed(repo.id) *> changes.traverse_(one(repo, who, _, runCi)) *>
-      git.compactIfNeeded(repo.id).void *> Metrics.count("spiwakawaka.pushes"))
+      git.compactIfNeeded(repo.id).void *> search.onPush(repo, changes) *> Metrics.count("spiwakawaka.pushes"))
       .handleErrorWith(e => Log.report(ErrorCode.PostReceiveFailed, s"${repo.fullName}: ${e.getMessage}", e))
 
   private def one(repo: Repo, who: Option[User], c: RefChange, runCi: Boolean): IO[Unit] = {

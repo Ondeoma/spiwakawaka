@@ -11,7 +11,10 @@ import java.nio.charset.StandardCharsets
 import scala.collection.mutable.ListBuffer
 import scala.util.Using
 
-/** コードの検索（ファイルの中身の全文・ファイル名の一覧）。索引は持たず、そのつどツリーをたどる（上限で打ち切る）。 */
+/**
+ * ツリーをたどるコードの検索（ファイルの中身の全文・ファイル名の一覧。上限で打ち切る）と、横断のコード検索の索引を作るための読み出し
+ * （ファイルの一覧・2 つのコミットの間で変わったファイル・文字のファイルの中身）。
+ */
 object GitSearch {
 
   /** 中身を見るファイルの大きさの上限（これより大きいものは飛ばす）。 */
@@ -56,29 +59,68 @@ object GitSearch {
    */
   def search(r: Repository, commitId: ObjectId, q: String, prefix: String): SearchResultDto = {
     val needle = q.toLowerCase
-    val files = ListBuffer.empty[SearchFileDto]
+    val (files, truncated) = scan(r, commitId, prefix, _ => true, MaxFiles) { (path, text) =>
+      val hits = text.split("\n", -1).iterator.zipWithIndex.filter(_._1.toLowerCase.contains(needle)).toList
+      Option.when(hits.nonEmpty)(SearchFileDto(
+        path,
+        hits.take(MaxLinesPerFile).map((l, i) => SearchLineDto(i + 1, l.stripSuffix("\r").take(300))),
+        (hits.size - MaxLinesPerFile).max(0)
+      ))
+    }
+    SearchResultDto(q, files, truncated)
+  }
+
+  /**
+   * ツリーの文字のファイルを読んで f に渡す（accept でパスを絞る。大きい・バイナリは飛ばす）。
+   * f が Some を返した数が max に達するか、読んだ合計が MaxScanBytes に達したら止める（止めたら true）。
+   */
+  def scan[A](r: Repository, commitId: ObjectId, prefix: String, accept: String => Boolean, max: Int)(
+    f: (String, String) => Option[A]): (List[A], Boolean) = {
+    val out = ListBuffer.empty[A]
     var scanned = 0L
     var truncated = false
     walk(r, commitId, prefix) { tw =>
-      val loader = r.open(tw.getObjectId(0), Constants.OBJ_BLOB)
-      if loader.getSize <= MaxFileBytes then {
-        val bytes = loader.getCachedBytes(MaxFileBytes.toInt)
-        scanned += bytes.length
-        if !RawText.isBinary(bytes) then {
-          val lines = new String(bytes, StandardCharsets.UTF_8).split("\n", -1)
-          val hits = lines.iterator.zipWithIndex.filter(_._1.toLowerCase.contains(needle)).toList
-          if hits.nonEmpty then
-            files += SearchFileDto(
-              tw.getPathString,
-              hits.take(MaxLinesPerFile).map((l, i) => SearchLineDto(i + 1, l.stripSuffix("\r").take(300))),
-              (hits.size - MaxLinesPerFile).max(0)
-            )
+      val path = tw.getPathString
+      if accept(path) then
+        text(r, tw.getObjectId(0), MaxFileBytes).foreach { t =>
+          scanned += t.length
+          f(path, t).foreach(out += _)
         }
-      }
-      val stop = files.size >= MaxFiles || scanned >= MaxScanBytes
-      truncated = stop
-      !stop
+      truncated = out.size >= max || scanned >= MaxScanBytes
+      !truncated
     }
-    SearchResultDto(q, files.result(), truncated)
+    (out.result(), truncated)
   }
+
+  /** 文字のファイルの中身（maxBytes より大きいか、バイナリなら None）。 */
+  def text(r: Repository, blobId: ObjectId, maxBytes: Long): Option[String] = {
+    val loader = r.open(blobId, Constants.OBJ_BLOB)
+    Option.when(loader.getSize <= maxBytes)(loader.getCachedBytes(maxBytes.toInt)).filterNot(RawText.isBinary)
+      .map(b => new String(b, StandardCharsets.UTF_8))
+  }
+
+  /** コミットのファイルのパスと blob の ID（すべて）。 */
+  def entries(r: Repository, commitId: ObjectId): List[(String, ObjectId)] = {
+    val out = ListBuffer.empty[(String, ObjectId)]
+    walk(r, commitId, "") { tw => out += (tw.getPathString -> tw.getObjectId(0)); true }
+    out.result()
+  }
+
+  /** from から to で変わったファイル（消えたものは None）。ファイルとリンクの入れ替わりなども、パスごとの消す・足すにする。 */
+  def changes(r: Repository, from: ObjectId, to: ObjectId): List[(String, Option[ObjectId])] =
+    Using.resource(new RevWalk(r)) { rw =>
+      Using.resource(new TreeWalk(r)) { tw =>
+        tw.addTree(rw.parseCommit(from).getTree)
+        tw.addTree(rw.parseCommit(to).getTree)
+        tw.setRecursive(true)
+        tw.setFilter(org.eclipse.jgit.treewalk.filter.TreeFilter.ANY_DIFF)
+        val out = ListBuffer.empty[(String, Option[ObjectId])]
+        while tw.next() do {
+          val m = tw.getFileMode(1)
+          val file = m == FileMode.REGULAR_FILE || m == FileMode.EXECUTABLE_FILE
+          out += (tw.getPathString -> Option.when(file)(tw.getObjectId(1)))
+        }
+        out.result()
+      }
+    }
 }

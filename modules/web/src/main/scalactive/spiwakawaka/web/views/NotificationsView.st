@@ -33,6 +33,7 @@ def icon(kind: String): String = kind match {
   case "merged" => "🔀"
   case "ci_failed" => "❌"
   case "auto_merge_cancelled" => "⚠️"
+  case "vulnerability" => "🛡"
   case _ => "🔔"
 }
 def tab(s: State, v: Boolean) = s.unread.mapC(u => if (u == v) "active" else "")

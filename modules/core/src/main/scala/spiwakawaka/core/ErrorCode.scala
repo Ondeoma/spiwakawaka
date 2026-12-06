@@ -55,6 +55,15 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case RepoMirrorReadOnly
     extends ErrorCode("SPIWAKAWAKA-2029", 403, "ミラーのリポジトリは変更できません（取り込み元で変えてください）")
   case LfsQuotaExceeded extends ErrorCode("SPIWAKAWAKA-2030", 507, "Git LFS の容量の上限を超えます")
+  case DepsSettingsInvalid
+    extends ErrorCode("SPIWAKAWAKA-2031", 400, "依存の見張りの設定が正しくありません（間隔は 1〜720 時間、無視する依存は 100 個・各 200 文字まで）")
+  case DepsNotEnabled extends ErrorCode("SPIWAKAWAKA-2032", 409, "依存の見張りが有効になっていません（設定の「依存」で有効にしてください）")
+  case SearchQueryInvalid extends ErrorCode("SPIWAKAWAKA-2033", 400, "検索の条件が正しくありません")
+  case SearchTimeout
+    extends ErrorCode("SPIWAKAWAKA-2034", 422, "検索に時間がかかりすぎました。リポジトリ・パス・言語で絞るか、式を簡単にしてください")
+  case SearchSettingsInvalid
+    extends ErrorCode("SPIWAKAWAKA-2035", 400, "索引にするブランチは 10 個まで、正しいブランチの名前で指定してください")
+  case SearchBusy extends ErrorCode("SPIWAKAWAKA-2036", 429, "検索が混み合っています。少し待ってからやり直してください")
   case BranchNotFound extends ErrorCode("SPIWAKAWAKA-3001", 404, "ブランチが見つかりません")
   case RevisionNotFound extends ErrorCode("SPIWAKAWAKA-3002", 404, "コミットが見つかりません")
   case PathNotFound extends ErrorCode("SPIWAKAWAKA-3003", 404, "ファイルまたはフォルダが見つかりません")
@@ -157,6 +166,10 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case AutoMergeFailed extends ErrorCode("SPIWAKAWAKA-9111", 500, "自動マージに失敗しました")
   case MirrorFailed extends ErrorCode("SPIWAKAWAKA-9112", 500, "外部のリポジトリから取ってこられませんでした")
   case LfsFailed extends ErrorCode("SPIWAKAWAKA-9113", 500, "Git LFS のオブジェクトを保存できませんでした")
+  case DepsCheckFailed extends ErrorCode("SPIWAKAWAKA-9114", 500, "依存の確かめに失敗しました")
+  case DepsSourceFailed extends ErrorCode("SPIWAKAWAKA-9115", 500, "依存の版・脆弱性を問い合わせられませんでした")
+  case DepsUpdateFailed extends ErrorCode("SPIWAKAWAKA-9116", 500, "依存の更新のプルリクエストを作れませんでした")
+  case SearchIndexFailed extends ErrorCode("SPIWAKAWAKA-9117", 500, "コード検索の索引を作れませんでした")
   case HookDeliveryFailed extends ErrorCode("SPIWAKAWAKA-9202", 500, "Webhook の送信に失敗しました")
   case DatabaseNotReady extends ErrorCode("SPIWAKAWAKA-9301", 500, "データベースに接続できません")
   case HealthCheckFailed extends ErrorCode("SPIWAKAWAKA-9302", 500, "ヘルスチェックでデータベースに接続できません")
