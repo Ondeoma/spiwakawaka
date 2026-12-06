@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="spiwakawaka">
+  <!-- Git のブランチの図を抱えたピワカワカ（pīwakawaka. ニュージーランドの鳥. 扇のように広げる尾と白い眉が目印）. 台紙・芽・丸い頭・目は兄弟と同じ形 -->
+  <rect width="160" height="160" rx="36" fill="#FFF4D6"/>
+  <g fill="#3E342E" stroke="#fff" stroke-width="2.5">
+    <ellipse cx="80" cy="52" rx="11" ry="38" transform="rotate(-80 80 96)"/>
+    <ellipse cx="80" cy="52" rx="11" ry="38" transform="rotate(-58 80 96)"/>
+    <ellipse cx="80" cy="52" rx="11" ry="38" transform="rotate(-36 80 96)"/>
+    <ellipse cx="80" cy="52" rx="11" ry="38" transform="rotate(36 80 96)"/>
+    <ellipse cx="80" cy="52" rx="11" ry="38" transform="rotate(58 80 96)"/>
+    <ellipse cx="80" cy="52" rx="11" ry="38" transform="rotate(80 80 96)"/>
+  </g>  <path d="M80 31q-12-13-4-27q14 7 4 27z" fill="#3C8D7E"/>
+  <path d="M80 31q13-10 21-4q-8 12-21 4z" fill="#5FB3A1"/>
+  <circle cx="80" cy="80" r="50" fill="#4A3F38"/>
+  <path d="M54 49q10-6 21-2M85 47q11-4 21 2" stroke="#fff" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+  <circle cx="65" cy="61" r="7" fill="#fff"/><circle cx="65" cy="61" r="4.6" fill="#16120F"/><circle cx="66.6" cy="59.4" r="1.6" fill="#fff"/>
+  <circle cx="95" cy="61" r="7" fill="#fff"/><circle cx="95" cy="61" r="4.6" fill="#16120F"/><circle cx="96.6" cy="59.4" r="1.6" fill="#fff"/>
+  <ellipse cx="53" cy="75" rx="7" ry="4" fill="#F4A3A3"/><ellipse cx="107" cy="75" rx="7" ry="4" fill="#F4A3A3"/>
+  <ellipse cx="80" cy="85" rx="17" ry="8" fill="#fff"/>
+  <path d="M74 68q6-5 12 0q2 7-6 12q-8-5-6-12z" fill="#E3A23A"/>
+  <rect x="32" y="94" width="96" height="56" rx="8" fill="#fff" stroke="#D9CBB0" stroke-width="1.5"/>
+  <g fill="none" stroke-width="4" stroke-linecap="round">
+    <path d="M44 134h72" stroke="#2563EB"/>
+    <path d="M58 134q0-20 14-20h14q14 0 14 20" stroke="#E8742A"/>
+  </g>
+  <g fill="#fff" stroke-width="3.5">
+    <circle cx="46" cy="134" r="5.5" stroke="#2563EB"/><circle cx="80" cy="134" r="5.5" stroke="#2563EB"/><circle cx="114" cy="134" r="5.5" stroke="#2563EB"/>
+    <circle cx="72" cy="114" r="5.5" stroke="#E8742A"/><circle cx="88" cy="114" r="5.5" stroke="#E8742A"/>
+  </g>
+  <ellipse cx="40" cy="96" rx="9" ry="6" fill="#4A3F38"/><ellipse cx="120" cy="96" rx="9" ry="6" fill="#4A3F38"/>
+</svg>

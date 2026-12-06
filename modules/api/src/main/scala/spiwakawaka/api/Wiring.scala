@@ -1,0 +1,89 @@
+package spiwakawaka.api
+
+import cats.effect.*
+import cats.syntax.all.*
+import doobie.Transactor
+import org.http4s.HttpRoutes
+import org.http4s.client.Client
+import sbirds.auth.{OidcClient, SecretBox}
+import sbirds.net.NetGuard
+import spiwakawaka.db.*
+import spiwakawaka.git.Git
+import spiwakawaka.storage.BlobStore
+
+/**
+ * 保存・サービス・Routes の組み立て（起動の入口とテストで同じものを使う）。
+ * api は REST API と認証・OAuth、gitRoutes は Smart HTTP、mcp は REST API を内部で呼ぶ MCP。
+ */
+final class Wiring(xa: Transactor[IO],
+                   blobs: BlobStore,
+                   val git: Git,
+                   oidc: Option[OidcClient],
+                   cfg: ApiConfig,
+                   hookClient: Client[IO],
+                   hookPolicy: NetGuard.Policy,
+                   runnerBootstrapToken: Option[String],
+                   maxPushBytes: Long) {
+
+  val users = new UserStore(xa)
+  val repos = new RepoStore(xa)
+  val gitStore = new GitStore(xa)
+  val pulls = new PullStore(xa)
+  val ciStore = new CiStore(xa)
+  val hookStore = new HookStore(xa)
+  val releases = new ReleaseStore(xa)
+  val audit = new AuditStore(xa)
+  val packageStore = new PackageStore(xa)
+  val notificationStore = new NotificationStore(xa)
+  val ciFileStore = new CiFileStore(xa)
+  val lfsStore = new LfsStore(xa)
+
+  val box = new SecretBox(cfg.appSecret, "spiwakawaka-secret-box:")
+  val sessions = new SessionAuth(users, ciStore, cfg)
+  val access = new RepoAccess(repos)
+  val payloads = new Payloads(cfg)
+  val hooks = new HookService(hookStore, box, hookClient, cfg)
+  val notes = new NotificationService(notificationStore, repos, users)
+  val ci = new CiService(ciStore, repos, users, git, hooks, payloads, box, notes, cfg)
+  val pullSvc = new PullService(pulls, repos, users, ciStore, ci, git, hooks, payloads, notes, cfg)
+  val push = new PushService(repos, git, pullSvc, ci, hooks, payloads)
+  val autoMerge = new AutoMerge(pulls, pullSvc, repos, access, sessions, push, notes, audit)
+  val repoSvc = new RepoService(repos, releases, users, audit, git, cfg)
+  val packages = new PackageService(packageStore, new OciStore(xa), repos, audit, blobs, cfg)
+  val usage = new PackageUsage(cfg)
+  val mirrorStore = new MirrorStore(xa)
+  val lfsObjects = new LfsObjects(lfsStore, blobs, cfg)
+  val mirrors = new MirrorService(mirrorStore, repos, git, push, audit, box, hookPolicy, maxPushBytes, lfsObjects)
+
+  val api: HttpRoutes[IO] =
+    new AuthRoutes(oidc, users, audit, sessions, cfg).routes <+>
+      new UserRoutes(users, audit, blobs, cfg, sessions).routes <+>
+      new HomeRoutes(repos, pulls, repoSvc, pullSvc, sessions).routes <+>
+      new NotificationRoutes(notificationStore, sessions).routes <+>
+      new RepoRoutes(repos, repoSvc, audit, git, mirrors, lfsStore, cfg.lfsQuotaBytes, access, sessions).routes <+>
+      new MirrorRoutes(mirrorStore, mirrors, audit, access, sessions).routes <+>
+      new CodeRoutes(repos, users, ciStore, git, push, lfsStore, blobs, cfg, access, sessions).routes <+>
+      new PullRoutes(pulls, pullSvc, push, autoMerge, new Suggester(pulls, repos, git, push, cfg), access, sessions)
+        .routes <+>
+      new CiRoutes(ciStore, pulls, ci, git, audit, box, access, sessions).routes <+>
+      new RunnerRoutes(ciStore, ci, audit, runnerBootstrapToken, sessions).routes <+>
+      new CiFileRoutes(ciStore, ciFileStore, blobs, audit, cfg, access, sessions).routes <+>
+      new ReleaseRoutes(releases, users, git, blobs, push, hooks, payloads, repos, cfg, access, sessions).routes <+>
+      new HookRoutes(hookStore, hooks, payloads, audit, box, hookPolicy, access, sessions).routes <+>
+      new PackageRoutes(packages, repos, users, usage, access, sessions).routes <+>
+      new OAuthRoutes(new OAuthStore(xa), audit, sessions, cfg).routes
+
+  val mcp: HttpRoutes[IO] = new McpRoutes(api, sessions, cfg.publicUrl).routes
+
+  /** パッケージのクライアント（sbt・podman など）の入口。ビルドは短い時間に多くの要求を送るので、回数の制限の外に置く。 */
+  val packageRoutes: HttpRoutes[IO] =
+    new MavenRoutes(packages, sessions).routes <+> new GenericRoutes(packages, sessions).routes <+>
+      new NpmRoutes(packages, usage, cfg, sessions).routes <+>
+      new OciRoutes(packages, blobs, cfg, sessions).routes
+
+  val gitRoutes: HttpRoutes[IO] = {
+    val auth = new GitAuth(access, sessions)
+    new LfsRoutes(auth, lfsStore, lfsObjects, blobs, cfg).routes <+>
+      new GitHttpRoutes(auth, repos, git, push, maxPushBytes).routes
+  }
+}

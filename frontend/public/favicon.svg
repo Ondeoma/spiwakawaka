@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="32" height="32">
+  <!-- 小さく表示するための簡略版（logo.svg から、ほお・目の光・葉の片方・図の点を省き、尾・目・線を太くしたもの） -->
+  <rect width="160" height="160" rx="36" fill="#FFF4D6"/>
+  <g fill="#3E342E">
+    <ellipse cx="80" cy="50" rx="15" ry="40" transform="rotate(-72 80 96)"/><ellipse cx="80" cy="50" rx="15" ry="40" transform="rotate(-40 80 96)"/>
+    <ellipse cx="80" cy="50" rx="15" ry="40" transform="rotate(40 80 96)"/><ellipse cx="80" cy="50" rx="15" ry="40" transform="rotate(72 80 96)"/>
+  </g>
+  <path d="M80 32q-16-12-8-28q18 6 8 28z" fill="#3C8D7E"/>
+  <circle cx="80" cy="80" r="52" fill="#4A3F38"/>
+  <circle cx="64" cy="60" r="10" fill="#fff"/><circle cx="64" cy="60" r="6.5" fill="#16120F"/>
+  <circle cx="96" cy="60" r="10" fill="#fff"/><circle cx="96" cy="60" r="6.5" fill="#16120F"/>
+  <path d="M72 70q8-7 16 0q2 9-8 15q-10-6-8-15z" fill="#E3A23A"/>
+  <rect x="26" y="94" width="108" height="58" rx="9" fill="#fff"/>
+  <g fill="none" stroke-width="10" stroke-linecap="round">
+    <path d="M40 134h80" stroke="#2563EB"/>
+    <path d="M56 134q0-22 16-22h16q16 0 16 22" stroke="#E8742A"/>
+  </g>
+</svg>

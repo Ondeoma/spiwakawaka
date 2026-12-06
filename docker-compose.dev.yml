@@ -1,0 +1,29 @@
+# 開発用: PostgreSQL、ScalaS3（S3 互換ストレージ。pack とリリースの添付ファイル）
+# ほかの sbirds の開発環境と同時に動かせるよう、ポートをずらしている
+name: spiwakawaka
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: spiwakawaka
+      POSTGRES_PASSWORD: spiwakawaka
+      POSTGRES_DB: spiwakawaka
+    ports: ["127.0.0.1:54455:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/docker/dev-initdb.sql:/docker-entrypoint-initdb.d/10-spiwakawaka-test.sql:ro   # テスト用DB spiwakawaka_test
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "spiwakawaka"]
+      interval: 2s
+      retries: 30
+  s3:
+    build: { context: ./deploy/docker, dockerfile: scalas3.Dockerfile }   # 初回はソースからビルドする
+    image: spiwakawaka-scalas3:dev
+    environment:
+      SCALAS3_ACCESS_KEY: spiwakawaka
+      SCALAS3_SECRET_KEY: spiwakawakaspiwakawaka
+    ports: ["127.0.0.1:3925:3900"]
+    volumes: ["s3data:/var/lib/scalas3/data"]
+volumes:
+  pgdata:
+  s3data:
