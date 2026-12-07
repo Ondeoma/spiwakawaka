@@ -9,7 +9,7 @@ import org.http4s.circe.CirceEntityCodec.*
 import spiwakawaka.core.*
 import spiwakawaka.db.*
 import spiwakawaka.shared.*
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 
 import java.time.Instant
 import java.time.temporal.ChronoUnit

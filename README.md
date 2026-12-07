@@ -43,7 +43,6 @@ spiwakawaka は、チームのための Git のホスティングです（Git �
 | `modules/db` | doobie のストア、Flyway のマイグレーション |
 | `modules/git` | JGit の DFS の実装（pack は S3、参照と pack の一覧は PostgreSQL）、読み出し・マージ・GC |
 | `modules/auth` | OIDC とアクセストークン（sbirds-lib を包む） |
-| `modules/storage` | S3 互換ストレージ |
 | `modules/api` | http4s のルート（REST・Smart HTTP・MCP・ランナーの API・Webhook） |
 | `modules/app` | 起動・設定・定期処理 |
 | `modules/web` | 画面（[Scalactive](https://github.com/Ondeoma/scalactive) の `.st` 単一ファイルコンポーネント） |
@@ -118,6 +117,7 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | skorimako へのログ・メトリクス・トレース（未設定なら送らない） |
 | `SKORIMAKO_RUM_TOKEN` / `SKORIMAKO_RUM_URL` | 画面のブラウザの観測（skorimako の RUM） |
 | `NODE_ID` | ノード名（ログ・定期処理のリース） |
+| `BIND_HOST` | 待ち受けるアドレス（既定 `0.0.0.0`。`DEV_LOGIN` のときは既定 `127.0.0.1`） |
 | `DEV_LOGIN` | `true` で開発用のログイン（名前だけ。OIDC と同時には指定できない）。`PUBLIC_URL` が手元（`localhost`・`127.0.0.1`・`[::1]`・`*.localhost`）か、sweka のプレビュー（`DEPLOY_ENV=preview`）のときだけ使える（それ以外では起動しない） |
 
 ## CI のランナー

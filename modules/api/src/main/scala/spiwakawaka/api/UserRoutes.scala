@@ -7,7 +7,7 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.headers.{`Content-Length`, `Content-Type`}
 import fs2.io.file.Files
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 import sbirds.auth.{Crypto, IdpDirectory}
 import spiwakawaka.auth.ApiKeys
 import spiwakawaka.core.*

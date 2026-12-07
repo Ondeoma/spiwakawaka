@@ -12,7 +12,7 @@ import org.typelevel.ci.CIString
 import spiwakawaka.core.*
 import spiwakawaka.core.OciPath.Target
 import spiwakawaka.db.*
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 
 import java.util.UUID
 

@@ -15,8 +15,7 @@ import sbirds.observe.{HttpClientTelemetry, HttpTelemetry, Metrics, RumRoutes, T
 import sbirds.http.{Errors, Health, RateLimit, RateLimitConfig, SecurityHeaders, Spa}
 import sbirds.observe.Log
 import spiwakawaka.core.ErrorCode
-import sbirds.storage.S3Config
-import spiwakawaka.storage.S3BlobStore
+import sbirds.storage.{S3BlobStore, S3Config}
 import spiwakawaka.git.{Git, GitContext, GitSystem, PackCache}
 import sbirds.net.NetGuard
 
@@ -33,6 +32,7 @@ final case class GitConfig(cacheDir: String,
                            gcEveryHours: Int)
 
 final case class AppConfig(port: Int,
+                           bindHost: com.comcast.ip4s.Host,
                            db: DbConfig,
                            oidc: Option[OidcConfig],
                            api: ApiConfig,
@@ -142,7 +142,7 @@ object Main extends IOApp.Simple {
           List("/api", "/auth", "/mcp", "/oauth", "/v2")
         )
         _ <- EmberServerBuilder.default[IO]
-          .withHost(ipv4"0.0.0.0")
+          .withHost(cfg.bindHost)
           .withPort(Port.fromInt(cfg.port).getOrElse(port"8080"))
           .withShutdownTimeout(5.seconds)
           .withIdleTimeout(5.minutes)
@@ -154,7 +154,7 @@ object Main extends IOApp.Simple {
     } yield ()
 
   /** Git の保存（pack の手元のキャッシュと、JGit の同期の呼び出しから IO を待つための Dispatcher）。 */
-  private def gitResource(cfg: AppConfig, store: GitStore, blobs: spiwakawaka.storage.BlobStore): Resource[IO, Git] =
+  private def gitResource(cfg: AppConfig, store: GitStore, blobs: sbirds.storage.BlobStore): Resource[IO, Git] =
     cats.effect.std.Dispatcher.parallel[IO](await = true).evalMap { d =>
       IO.blocking {
         GitSystem.isolate()
@@ -223,7 +223,7 @@ object Main extends IOApp.Simple {
    * 使わなくなった pack・消したリポジトリやリリースのファイル・パッケージの中身を、猶予の後に S3 から消す（全ノードで動かし、SKIP LOCKED で取り合う）。
    * パッケージの中身は、消す予定に入れた後で同じ中身が publish されていたら消さない。
    */
-  private def blobLoop(store: GitStore, packages: PackageStore, blobs: spiwakawaka.storage.BlobStore): IO[Unit] =
+  private def blobLoop(store: GitStore, packages: PackageStore, blobs: S3BlobStore): IO[Unit] =
     Periodic.run(30.seconds, 30.seconds, ErrorCode.BlobCleanupFailed)(
       store.drainTrash(200) { (key, prefix) =>
         if prefix then blobs.deletePrefix(key)

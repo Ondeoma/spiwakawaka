@@ -11,7 +11,6 @@ val doobieV = "1.0.0-RC12"
 val ceV = "3.7.1"
 val fs2V = "3.14.0"
 val munitV = "1.3.6"
-val awsV = "2.30.38"
 val flywayV = "11.3.0"
 val otel4sV = "1.2.0"
 val otelV = "1.68.0"
@@ -22,7 +21,7 @@ val jgitV = "7.8.1.202611041320-r"
 lazy val sbirdsLib = sys.env
   .get("SBIRDS_LIB")
   .map(p => file(p).getCanonicalFile.toURI)
-  .getOrElse(uri("https://github.com/Ondeoma/sbirds-lib.git#v0.5.12"))
+  .getOrElse(uri("https://github.com/Ondeoma/sbirds-lib.git#v0.5.13"))
 lazy val libSharedJVM = ProjectRef(sbirdsLib, "sharedJVM")
 lazy val libSharedJS = ProjectRef(sbirdsLib, "sharedJS")
 lazy val libObserve = ProjectRef(sbirdsLib, "observe")
@@ -106,23 +105,9 @@ lazy val auth = (project in file("modules/auth"))
     )
   )
 
-// pack・リリースの添付ファイルの保存先. ファイルへの読み出し・範囲の読み出し（Range）・接頭辞での削除とトレースのスパンのため、ここに持つ（設定は lib の S3Config）
-lazy val storage = (project in file("modules/storage"))
-  .dependsOn(libObserve, libStorage)
-  .settings(commonTest)
-  .settings(
-    libraryDependencies ++= Seq(
-      // netty-nio-client は依存ごとに外す（プロジェクト全体で外すと下流の解決で AWS SDK 自体が落ちることがある）
-      ("software.amazon.awssdk" % "s3" % awsV).exclude("software.amazon.awssdk", "netty-nio-client"),
-      "software.amazon.awssdk" % "apache-client" % awsV,
-      "co.fs2" %% "fs2-io" % fs2V,
-      "org.typelevel" %% "cats-effect" % ceV
-    )
-  )
-
 // Git の保存（JGit の DFS: pack は S3、参照と pack の一覧は PostgreSQL）と、リポジトリの読み書き
 lazy val git = (project in file("modules/git"))
-  .dependsOn(core, db % "compile;test->test", storage)
+  .dependsOn(core, db % "compile;test->test", libStorage)
   .settings(commonTest)
   .settings(
     libraryDependencies ++= Seq(
@@ -136,7 +121,7 @@ lazy val api = (project in file("modules/api"))
     db % "compile;test->test",
     git % "compile;test->test",
     auth,
-    storage,
+    libStorage,
     shared.jvm,
     libObserve,
     libHttp,
@@ -189,7 +174,7 @@ lazy val runner = (project in file("modules/runner"))
   )
 
 lazy val root = (project in file("."))
-  .aggregate(shared.jvm, shared.js, web, core, db, auth, storage, git, api, app, runner)
+  .aggregate(shared.jvm, shared.js, web, core, db, auth, git, api, app, runner)
   .settings(name := "spiwakawaka", publish / skip := true)
 
 // JDK 25 以上でビルドする（本番も JDK 25 で動かす）

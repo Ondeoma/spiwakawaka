@@ -8,7 +8,7 @@ import org.eclipse.jgit.internal.storage.pack.PackExt
 import org.eclipse.jgit.lib.{ObjectId, ObjectIdRef, Ref, RefDatabase, SymbolicRef}
 import org.eclipse.jgit.util.RefList
 import spiwakawaka.db.{GitStore, PackRow, RefRow}
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 
 import java.io.IOException
 import java.nio.ByteBuffer

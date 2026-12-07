@@ -20,7 +20,7 @@ final class CodeRoutes(repos: RepoStore,
                        git: Git,
                        push: PushService,
                        lfs: LfsStore,
-                       blobs: spiwakawaka.storage.BlobStore,
+                       blobs: sbirds.storage.BlobStore,
                        cfg: ApiConfig,
                        val access: RepoAccess,
                        val sessions: SessionAuth) extends RepoRouteSupport {

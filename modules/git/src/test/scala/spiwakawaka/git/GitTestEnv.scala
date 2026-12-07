@@ -4,7 +4,6 @@ import cats.effect.*
 import cats.effect.std.Dispatcher
 import org.eclipse.jgit.lib.*
 import spiwakawaka.db.GitStore
-import spiwakawaka.storage.MemoryBlobStore
 
 import java.nio.file.Files
 

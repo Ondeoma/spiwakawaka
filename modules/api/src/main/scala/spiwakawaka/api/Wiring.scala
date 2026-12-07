@@ -9,7 +9,7 @@ import sbirds.auth.{IdpDirectory, OidcClient, SecretBox}
 import sbirds.net.NetGuard
 import spiwakawaka.db.*
 import spiwakawaka.git.Git
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 
 /**
  * 保存・サービス・Routes の組み立て（起動の入口とテストで同じものを使う）。

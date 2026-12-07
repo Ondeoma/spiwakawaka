@@ -12,7 +12,7 @@ import org.http4s.headers.{Authorization, `Content-Type`}
 import org.typelevel.ci.CIString
 import spiwakawaka.core.Lfs
 import spiwakawaka.db.LfsStore
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 
 import java.util.UUID
 

@@ -14,7 +14,7 @@ import sbirds.shared.AppError
 import spiwakawaka.core.*
 import spiwakawaka.db.*
 import spiwakawaka.shared.Bytes
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 
 /**
  * Git LFS の API（Batch API と basic の転送）。/<名前空間>/<リポジトリ>.git/info/lfs/ の下。

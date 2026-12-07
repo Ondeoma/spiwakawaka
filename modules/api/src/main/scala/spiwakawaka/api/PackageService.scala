@@ -10,7 +10,7 @@ import org.http4s.*
 import org.http4s.headers.{`Content-Length`, `Content-Type`, ETag}
 import spiwakawaka.core.*
 import spiwakawaka.db.*
-import spiwakawaka.storage.BlobStore
+import sbirds.storage.BlobStore
 
 import java.time.Instant
 
