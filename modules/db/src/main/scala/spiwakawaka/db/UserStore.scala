@@ -67,6 +67,21 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
     )
 
   /**
+   * まだログインしたことのない IdP の利用者を、メンバーに加えられるよう先に登録する（すでにあれば何もしない）.
+   * ログイン名はログインのときと同じ決め方で決め、ログインしたときもそのまま使う.
+   */
+  def preRegister(sub: String, name: String, email: Option[String]): IO[Unit] = tx(
+    sql"select 1 from app_user where sub = $sub".query[Int].option.flatMap {
+      case Some(_) => ().pure[ConnectionIO]
+      case None =>
+        freeLogin(Names.login(email, name)).flatMap(l =>
+          sql"""insert into app_user (id, sub, name, login, email) values (${UUID.randomUUID()}, $sub, $name, $l, $email)
+                on conflict do nothing""".update.run.void
+        )
+    }
+  )
+
+  /**
    * 自動で操作する利用者（依存の更新のプルリクエストを作る人など）。無ければ作る。sub は IdP の値と重ならない形
    * （spiwakawaka:…）にし、無効にしておく（ログイン・トークン・通知の相手にはならない）。
    */

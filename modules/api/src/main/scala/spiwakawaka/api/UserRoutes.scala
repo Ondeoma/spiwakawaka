@@ -8,7 +8,7 @@ import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.headers.{`Content-Length`, `Content-Type`}
 import fs2.io.file.Files
 import spiwakawaka.storage.BlobStore
-import sbirds.auth.Crypto
+import sbirds.auth.{Crypto, IdpDirectory}
 import spiwakawaka.auth.ApiKeys
 import spiwakawaka.core.*
 import spiwakawaka.db.*
@@ -22,7 +22,8 @@ final class UserRoutes(users: UserStore,
                        activity: AuditStore,
                        blobs: BlobStore,
                        cfg: ApiConfig,
-                       val sessions: SessionAuth) extends RouteSupport {
+                       val sessions: SessionAuth,
+                       idp: IdpDirectory = IdpDirectory.none) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "me" => getMe(req)
@@ -110,7 +111,11 @@ final class UserRoutes(users: UserStore,
     )
 
   private def getPrincipals(req: Request[IO]): IO[Response[IO]] =
-    authed(req)(_ => users.principals(param(req, "q").getOrElse("")).flatMap(Ok(_)))
+    authed(req) { _ =>
+      val q = param(req, "q").getOrElse("")
+      // IdP にいて、まだログインしたことのない人も候補に出す（先に登録して、ほかの利用者と同じに扱う）
+      idp.preload(q)(u => users.preRegister(u.sub, u.name, u.email)) *> users.principals(q).flatMap(Ok(_))
+    }
 
   private def getAdminUsers(req: Request[IO]): IO[Response[IO]] =
     admin(req)(_ => users.list(param(req, "q")).flatMap(Ok(_)))

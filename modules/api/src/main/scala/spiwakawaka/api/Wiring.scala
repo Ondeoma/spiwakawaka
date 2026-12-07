@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import doobie.Transactor
 import org.http4s.HttpRoutes
 import org.http4s.client.Client
-import sbirds.auth.{OidcClient, SecretBox}
+import sbirds.auth.{IdpDirectory, OidcClient, SecretBox}
 import sbirds.net.NetGuard
 import spiwakawaka.db.*
 import spiwakawaka.git.Git
@@ -29,7 +29,8 @@ final class Wiring(xa: Transactor[IO],
                    depsCfg: DepsConfig = DepsConfig(),
                    depsClient: Client[IO] = Wiring.offline,
                    searchCfg: SearchConfig = SearchConfig(),
-                   nodeId: String = s"node-${java.util.UUID.randomUUID}") {
+                   nodeId: String = s"node-${java.util.UUID.randomUUID}",
+                   idp: IdpDirectory = IdpDirectory.none) {
 
   val users = new UserStore(xa)
   val repos = new RepoStore(xa)
@@ -95,7 +96,7 @@ final class Wiring(xa: Transactor[IO],
 
   val api: HttpRoutes[IO] =
     new AuthRoutes(oidc, users, audit, sessions, cfg).routes <+>
-      new UserRoutes(users, audit, blobs, cfg, sessions).routes <+>
+      new UserRoutes(users, audit, blobs, cfg, sessions, idp).routes <+>
       new HomeRoutes(repos, pulls, repoSvc, pullSvc, sessions).routes <+>
       new NotificationRoutes(notificationStore, sessions).routes <+>
       new RepoRoutes(repos, repoSvc, audit, git, mirrors, lfsStore, cfg.lfsQuotaBytes, access, sessions).routes <+>

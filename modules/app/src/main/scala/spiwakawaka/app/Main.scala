@@ -9,7 +9,7 @@ import org.http4s.*
 import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.ember.server.EmberServerBuilder
 import spiwakawaka.api.*
-import sbirds.auth.{OidcClient, OidcConfig}
+import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
 import spiwakawaka.db.*
 import sbirds.observe.{HttpClientTelemetry, HttpTelemetry, Metrics, RumRoutes, Telemetry}
 import sbirds.http.{Errors, Health, RateLimit, RateLimitConfig, SecurityHeaders, Spa}
@@ -94,7 +94,8 @@ object Main extends IOApp.Simple {
           cfg.deps,
           depsClient,
           cfg.search,
-          cfg.nodeId
+          cfg.nodeId,
+          new IdpDirectory(http, cfg.oidc)
         )
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](
