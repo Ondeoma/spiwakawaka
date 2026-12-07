@@ -61,7 +61,7 @@ object Main extends IOApp.Simple {
       cfg <- Config.load
       // IP ごとの回数の制限（RATE_LIMIT_AUTH・RATE_LIMIT_PUBLIC・TRUSTED_PROXIES）
       rate <- IO.fromEither(RateLimitConfig.fromEnv().left.map(new IllegalArgumentException(_)))
-      n <- migrateWithRetry(cfg)
+      n <- Database.migrateWithRetry(cfg.db, notReady = ErrorCode.DatabaseNotReady)
       _ <- sbirds.observe.Log.println(s"[spiwakawaka] database migrated ($n migration(s) applied); node ${cfg.nodeId}")
       _ <- (for {
         _ <- Telemetry.resource("spiwakawaka", version, runtime)
@@ -93,7 +93,8 @@ object Main extends IOApp.Simple {
           cfg.git.maxPushBytes,
           cfg.deps,
           depsClient,
-          cfg.search
+          cfg.search,
+          cfg.nodeId
         )
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](
@@ -150,15 +151,6 @@ object Main extends IOApp.Simple {
           Resource.eval(sbirds.observe.Log.println(s"[spiwakawaka] listening on :${cfg.port} (${cfg.api.publicUrl})"))
       } yield ()).useForever
     } yield ()
-
-  /** DB（Patroni のプライマリ）が使えるまで待ってからマイグレーションする。複数ノード同時起動でも Flyway のロックで1回だけ適用される。 */
-  private def migrateWithRetry(cfg: AppConfig, attempt: Int = 1): IO[Int] =
-    Database.migrate(cfg.db).handleErrorWith { e =>
-      if attempt >= 60 then IO.raiseError(e)
-      else
-        Log.report(ErrorCode.DatabaseNotReady, s"${e.getMessage.take(120)}; retry $attempt/60") *>
-          IO.sleep(2.seconds) *> migrateWithRetry(cfg, attempt + 1)
-    }
 
   /** Git の保存（pack の手元のキャッシュと、JGit の同期の呼び出しから IO を待つための Dispatcher）。 */
   private def gitResource(cfg: AppConfig, store: GitStore, blobs: spiwakawaka.storage.BlobStore): Resource[IO, Git] =

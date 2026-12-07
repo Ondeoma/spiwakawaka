@@ -1,0 +1,48 @@
+name: spiwakawaka-ha  # 開発用の docker-compose.dev.yml（プロジェクト名 spiwakawaka）とぶつからないように
+# 複数台の構成の試験環境（1 台の Docker の上で再現する）: PostgreSQL（1 台）+ ScalaS3 + spiwakawaka（3 台）+ HAProxy
+# 使い方: scripts/ha-up.sh（起動）・scripts/ha-test.sh（ノードを止めながら作成・読み出し、git の push と clone）. 入口: http://localhost:8186
+# IdP なしで試せるよう DEV_LOGIN=true にしている（本番では OIDC_* を設定し、DEV_LOGIN は付けない）.
+# DB の冗長化（Patroni）は skea・stui の docker-compose.ha.yml で試している. 本番では DB も冗長にする.
+x-app: &app
+  build: { context: ., dockerfile: deploy/docker/app.Dockerfile }
+  image: spiwakawaka-app:dev
+  environment: &appenv
+    DATABASE_URL: jdbc:postgresql://db:5432/spiwakawaka
+    DATABASE_USER: spiwakawaka
+    DATABASE_PASSWORD: spiwakawaka
+    PUBLIC_URL: http://localhost:8186
+    DEV_LOGIN: "true"
+    BIND_HOST: 0.0.0.0
+    TRUSTED_PROXIES: 172.16.0.0/12
+    APP_SECRET: ha-test-app-secret-0123456789
+    S3_ENDPOINT: http://s3:3900
+    S3_BUCKET: spiwakawaka
+    S3_ACCESS_KEY: spiwakawaka
+    S3_SECRET_KEY: spiwakawakaspiwakawaka
+    # pack の手元のキャッシュは台ごと（コンテナの中）. 台どうしで共有しない
+    GIT_CACHE_DIR: /tmp/spiwakawaka-git
+  depends_on: { db: { condition: service_healthy }, s3: { condition: service_started } }
+  restart: unless-stopped
+services:
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: spiwakawaka, POSTGRES_PASSWORD: spiwakawaka, POSTGRES_DB: spiwakawaka }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "spiwakawaka"], interval: 2s, retries: 30 }
+  s3:
+    build: { context: ./deploy/docker, dockerfile: scalas3.Dockerfile }
+    image: spiwakawaka-scalas3:dev
+    environment: { SCALAS3_ACCESS_KEY: spiwakawaka, SCALAS3_SECRET_KEY: spiwakawakaspiwakawaka }
+  app1:
+    <<: *app
+    environment: { <<: *appenv, NODE_ID: app1 }
+  app2:
+    <<: *app
+    environment: { <<: *appenv, NODE_ID: app2 }
+  app3:
+    <<: *app
+    environment: { <<: *appenv, NODE_ID: app3 }
+  haproxy:
+    image: haproxy:3.0-alpine
+    volumes: ["./deploy/docker/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    ports: ["127.0.0.1:8186:8080"]
+    depends_on: [app1, app2, app3]

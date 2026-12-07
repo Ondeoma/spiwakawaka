@@ -28,7 +28,8 @@ final class Wiring(xa: Transactor[IO],
                    maxPushBytes: Long,
                    depsCfg: DepsConfig = DepsConfig(),
                    depsClient: Client[IO] = Wiring.offline,
-                   searchCfg: SearchConfig = SearchConfig()) {
+                   searchCfg: SearchConfig = SearchConfig(),
+                   nodeId: String = s"node-${java.util.UUID.randomUUID}") {
 
   val users = new UserStore(xa)
   val repos = new RepoStore(xa)
@@ -60,7 +61,20 @@ final class Wiring(xa: Transactor[IO],
   val usage = new PackageUsage(cfg)
   val mirrorStore = new MirrorStore(xa)
   val lfsObjects = new LfsObjects(lfsStore, blobs, cfg)
-  val mirrors = new MirrorService(mirrorStore, repos, git, push, audit, box, hookPolicy, maxPushBytes, lfsObjects)
+  // リポジトリごとの取り込み・依存の確かめを、全ノードで 1 つだけにするリース
+  private val jobs = new sbirds.db.JobLock(xa, nodeId)
+  val mirrors = new MirrorService(
+    mirrorStore,
+    repos,
+    git,
+    push,
+    audit,
+    box,
+    hookPolicy,
+    maxPushBytes,
+    lfsObjects,
+    new KeyedLease(jobs, "mirror", MirrorService.LeaseTtl)
+  )
   val depsStore = new DepsStore(xa)
   val deps = new DepsService(
     depsStore,
@@ -75,7 +89,8 @@ final class Wiring(xa: Transactor[IO],
     audit,
     git,
     new DepsSources(depsClient, depsCfg),
-    depsCfg
+    depsCfg,
+    new KeyedLease(jobs, "deps", DepsService.LeaseTtl)
   )
 
   val api: HttpRoutes[IO] =

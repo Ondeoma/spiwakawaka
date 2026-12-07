@@ -32,7 +32,8 @@ final class DepsService(store: DepsStore,
                         audit: AuditStore,
                         git: Git,
                         sources: DepsSources,
-                        cfg: DepsConfig) {
+                        cfg: DepsConfig,
+                        leases: KeyedLease) {
 
   import DepsService.*
 
@@ -100,10 +101,10 @@ final class DepsService(store: DepsStore,
 
   private val running = Ref.unsafe[IO, Set[UUID]](Set.empty)
 
-  /** 1 つのリポジトリを確かめる（このノードで確かめている最中なら、重ねて始めない）。 */
+  /** 1 つのリポジトリを確かめる（このノードやほかのノードで確かめている最中なら、重ねて始めない）。 */
   def check(repoId: UUID): IO[Unit] =
     running.modify(s => if s(repoId) then (s, false) else (s + repoId, true)).ifM(
-      keepLease(repoId).background.surround(checkOne(repoId)).guarantee(running.update(_ - repoId)),
+      leases.run(repoId)(keepLease(repoId).background.surround(checkOne(repoId))).guarantee(running.update(_ - repoId)),
       IO.unit
     )
 
@@ -469,6 +470,9 @@ object DepsService {
 
   /** 確かめる間に借りる時間（5 分ごとに延ばす）。 */
   val LeaseSeconds = 15L * 60
+
+  /** 確かめている間の、リポジトリごとのリース（KeyedLease）の長さ. */
+  val LeaseTtl: scala.concurrent.duration.FiniteDuration = scala.concurrent.duration.FiniteDuration(LeaseSeconds, "s")
 
   /** 読むファイルの大きさの上限。 */
   val MaxFileBytes: Int = 4 * 1024 * 1024

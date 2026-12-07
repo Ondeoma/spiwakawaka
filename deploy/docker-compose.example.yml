@@ -26,9 +26,9 @@ services:
       S3_BUCKET: spiwakawaka
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
-      GIT_CACHE_DIR: /var/cache/spiwakawaka       # pack のキャッシュ（消えてもよい。S3 から読み直す）
+      GIT_CACHE_DIR: /var/cache/spiwakawaka       # pack のキャッシュ（消えてもよい。S3 から読み直す。起動時に中身を消すので、台どうしで共有しない）
       SKEA_URL: https://tasks.example.com          # タスクキーのリンク先（任意）
-      NODE_ID: app1
+      NODE_ID: app1                                # 台ごとに変える（同じ値だと、1 台だけで動かす定期の処理が全台で動く）
     volumes: ["gitcache:/var/cache/spiwakawaka"]
     ports: ["127.0.0.1:8080:8080"]
   db:

@@ -29,9 +29,10 @@ final class MirrorService(mirrors: MirrorStore,
                           box: SecretBox,
                           policy: NetGuard.Policy,
                           maxBytes: Long,
-                          lfs: LfsObjects) {
+                          lfs: LfsObjects,
+                          leases: KeyedLease) {
 
-  private val TimeoutSeconds = 600
+  private val TimeoutSeconds = MirrorService.TimeoutSeconds
 
   /** URL と間隔を確かめる。 */
   def validate(req: MirrorReq): Either[AppError, (String, Option[Int])] = {
@@ -108,9 +109,10 @@ final class MirrorService(mirrors: MirrorStore,
 
   /** 1 つのリポジトリを取ってくる。 */
   def sync(repoId: UUID): IO[Unit] =
-    // このノードで取ってきている最中なら、重ねて始めない（「いま取ってくる」の連打など）
+    // このノードで取ってきている最中なら、重ねて始めない（「いま取ってくる」の連打など）.
+    // ほかのノードで取ってきている最中も始めない（リポジトリごとのリース）
     running.modify(s => if s(repoId) then (s, false) else (s + repoId, true)).ifM(
-      fetchOne(repoId).guarantee(running.update(_ - repoId)),
+      leases.run(repoId)(fetchOne(repoId)).guarantee(running.update(_ - repoId)),
       IO.unit
     )
 
@@ -207,6 +209,13 @@ final class MirrorService(mirrors: MirrorStore,
 }
 
 object MirrorService {
+
+  /** 1 回の取り込みの上限の秒数. */
+  val TimeoutSeconds = 600
+
+  /** 取り込んでいる間の、リポジトリごとのリース（KeyedLease）の長さ（上限 + 60 秒）. */
+  val LeaseTtl: scala.concurrent.duration.FiniteDuration =
+    scala.concurrent.duration.FiniteDuration(TimeoutSeconds + 60L, "s")
 
   /** 1 回だけの取り込みで、Git LFS のファイルを 1 つも取れないまま、やり直す回数。 */
   val MaxLfsAttempts = 5
