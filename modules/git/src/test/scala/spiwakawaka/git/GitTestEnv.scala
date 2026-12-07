@@ -1,5 +1,7 @@
 package spiwakawaka.git
 
+import sbirds.storage.MemoryBlobStore
+
 import cats.effect.*
 import cats.effect.std.Dispatcher
 import org.eclipse.jgit.lib.*
