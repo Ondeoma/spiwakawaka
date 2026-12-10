@@ -28,7 +28,8 @@ final case class PullRow(id: UUID,
                          mergedAt: Option[Instant],
                          closedAt: Option[Instant],
                          createdAt: Instant,
-                         updatedAt: Instant)
+                         updatedAt: Instant,
+                         headPushedBy: Option[UUID] = None)
 
 final case class ReviewRow(id: UUID,
                            authorId: Option[UUID],
@@ -57,7 +58,8 @@ final class PullStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   private val cols =
     fr"""p.id, p.repo_id, p.number, p.title, p.body, p.author_id, p.source_branch, p.target_branch, p.state, p.draft,
-         p.head_sha, p.base_sha, p.merge_sha, p.merged_by, p.merged_at, p.closed_at, p.created_at, p.updated_at"""
+         p.head_sha, p.base_sha, p.merge_sha, p.merged_by, p.merged_at, p.closed_at, p.created_at, p.updated_at,
+         p.head_pushed_by"""
 
   private def select(where: Fragment): ConnectionIO[List[PullRow]] =
     (fr"select" ++ cols ++ fr"from pull_request p" ++ where).query[PullRow].to[List]
@@ -141,6 +143,13 @@ final class PullStore(xa: Transactor[IO]) extends TxStore(xa) {
   def setHead(id: UUID, head: String, base: String): IO[Unit] =
     tx(
       sql"update pull_request set head_sha = $head, base_sha = $base, updated_at = now() where id = $id".update.run.void
+    )
+
+  /** 元のブランチへの push で先頭が動いた。pushedBy は push した人（その人の承認は数えない。裏の処理なら None）。 */
+  def moveHead(id: UUID, head: String, base: String, pushedBy: Option[UUID]): IO[Unit] =
+    tx(
+      sql"""update pull_request set head_sha = $head, base_sha = $base, head_pushed_by = $pushedBy, updated_at = now()
+            where id = $id""".update.run.void
     )
 
   def setState(id: UUID, state: String): IO[Boolean] = tx(
@@ -262,9 +271,10 @@ final class PullStore(xa: Transactor[IO]) extends TxStore(xa) {
         (fr"""select p.id,
                 (select count(*)::int from pr_comment c where c.pr_id = p.id),
                 (select count(*)::int from (
-                   select distinct on (r.author_id) r.state, r.head_sha, r.target_branch from pr_review r
+                   select distinct on (r.author_id) r.author_id, r.state, r.head_sha, r.target_branch from pr_review r
                    where r.pr_id = p.id and r.state <> 'commented' order by r.author_id, r.created_at desc) x
-                 where x.state = 'approved' and x.head_sha = p.head_sha and x.target_branch = p.target_branch)
+                 where x.state = 'approved' and x.head_sha = p.head_sha and x.target_branch = p.target_branch
+                   and x.author_id is distinct from p.head_pushed_by)
               from pull_request p where""" ++ Fragments.in(fr"p.id", ns)).query[(UUID, Int, Int)].to[List]
       ).map(_.map(r => r._1 -> (r._2, r._3)).toMap)
     )

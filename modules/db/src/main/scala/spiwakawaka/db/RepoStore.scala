@@ -60,10 +60,11 @@ final class RepoStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- リポジトリ
 
-  def repo(namespace: String, name: String): IO[Option[Repo]] = tx(
+  def repo(namespace: String, name: String): IO[Option[Repo]] = tx(repoC(namespace, name))
+
+  private def repoC(namespace: String, name: String): ConnectionIO[Option[Repo]] =
     (fr"select" ++ repoCols ++ repoFrom ++ fr"where lower(n.name) = lower($namespace) and lower(r.name) = lower($name)")
       .query[Repo].option
-  )
 
   def repoById(id: UUID): IO[Option[Repo]] = tx(repoByIdC(id))
 
@@ -75,10 +76,6 @@ final class RepoStore(xa: Transactor[IO]) extends TxStore(xa) {
   def repoByIdC(id: UUID): ConnectionIO[Option[Repo]] =
     (fr"select" ++ repoCols ++ repoFrom ++ fr"where r.id = $id").query[Repo].option
 
-  /**
-   * 見られるリポジトリ（公開・社内と、メンバーのもの）。s が None なら公開のものだけ。q は名前・説明で絞る。
-   * 管理者は全部。
-   */
   /** s に見えるリポジトリ（r）の条件。 */
   private def visibleF(s: Option[AuthSession]): Fragment = s match {
     case None => fr"r.visibility = 'public'"
@@ -95,6 +92,10 @@ final class RepoStore(xa: Transactor[IO]) extends TxStore(xa) {
       .query[(UUID, Int)].to[List].map(_.toMap)
   )
 
+  /**
+   * 見られるリポジトリ（公開・社内と、メンバーのもの）。s が None なら公開のものだけ。q は名前・説明で絞る。
+   * 管理者は全部。
+   */
   def visible(s: Option[AuthSession], q: Option[String], namespace: Option[String], limit: Int = 200): IO[List[Repo]] =
     tx {
       val conds = List(
@@ -184,9 +185,15 @@ final class RepoStore(xa: Transactor[IO]) extends TxStore(xa) {
   private def toMember(r: MemberRow): Member = Member(r._1, r._2.isEmpty, r._3, r._4, r._5)
 
   /** リポジトリに効くメンバー（名前空間のものを含む）。 */
-  def members(repo: Repo): IO[List[Member]] = tx(
+  def members(repo: Repo): IO[List[Member]] = tx(membersC(repo))
+
+  private def membersC(repo: Repo): ConnectionIO[List[Member]] =
     sql"""select id, repo_id, user_id, group_name, role from member
           where repo_id = ${repo.id} or namespace_id = ${repo.namespaceId}""".query[MemberRow].map(toMember).to[List]
+
+  /** リポジトリとメンバーを 1 回のトランザクションで引く（リポジトリの下の要求ごとに権限を決めるため）。 */
+  def repoWithMembers(namespace: String, name: String): IO[Option[(Repo, List[Member])]] = tx(
+    repoC(namespace, name).flatMap(_.traverse(r => membersC(r).map(r -> _)))
   )
 
   /** いくつものリポジトリに効くメンバー（一覧の権限を決めるとき）。 */

@@ -104,7 +104,7 @@ object Podman {
   /** rootless の podman が作ったファイルを消す（ホストの利用者では消せないことがある）。 */
   def unshareRm(podman: String, dir: Path): List[String] = List(podman, "unshare", "rm", "-rf", dir.toString)
 
-  /** 環境変数の名前として正しいか（podman の -e に渡すもの）。 */
+  /** 環境変数の名前として正しいか（envScript で export するもの）。 */
   def validEnvName(k: String): Boolean = k.matches("[A-Za-z_][A-Za-z0-9_]*")
 
   /** ステップの初めに読む、環境変数の export の並び（値は sh の単一引用符で囲む。複数行の値もそのまま渡る）。 */

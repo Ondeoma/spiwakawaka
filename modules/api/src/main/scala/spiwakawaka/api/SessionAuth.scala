@@ -22,25 +22,34 @@ final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig) {
 
   private def isAdmin(u: User, gs: List[Group]) = u.isAdmin || gs.exists(g => cfg.adminGroups.contains(g.name))
 
-  private def byKey(token: String, mcp: Boolean): IO[Option[AuthSession]] =
-    users.findKey(Crypto.sha256(token), Instant.now()).map(_.map { (u, gs, kid, scopes, _) =>
+  /** アクセストークン。グループは、しばらくログインしていない人なら使わない（sruru で外された所属を使い続けないように）。 */
+  private def byKey(token: String, mcp: Boolean): IO[Option[AuthSession]] = {
+    val now = Instant.now()
+    users.findKey(Crypto.sha256(token), now, cfg.groupsSince(now)).map(_.map { (u, gs, kid, scopes, _) =>
       AuthSession(u, gs, isAdmin(u, gs), AuthVia.ApiKey(kid, scopes.flatMap(Scope.parse).toSet, mcp))
     })
+  }
 
-  /** ジョブのトークン: 実行を始めた人として、そのリポジトリだけを扱える（管理者の権限は持たない）。 */
+  /**
+   * ジョブのトークン: 実行を始めた人の名前で、そのリポジトリだけを扱える（管理者の権限は持たない）。
+   * 使える API は RouteSupport.jobAllowed で絞る。実行を始めた人が無効にされていれば、トークンも使えない。
+   */
   private def byJob(token: String): IO[Option[AuthSession]] =
     jobs.byToken(Crypto.sha256(token)).flatMap {
       case None => IO.pure(None)
       case Some(j) =>
-        j.actorId.fold(IO.pure(Option.empty[(User, List[Group])]))(users.withGroups).map { found =>
-          val (u, gs) = found.getOrElse((CiUser, Nil))
-          Some(AuthSession(u, gs, isAdmin = false, AuthVia.Job(j.jobId, j.repoId, j.write)))
+        val via = AuthVia.Job(j.jobId, j.repoId, j.write)
+        j.actorId match {
+          case None => IO.pure(Some(AuthSession(CiUser, Nil, isAdmin = false, via)))
+          case Some(id) => users.withGroups(id, cfg.groupsSince(Instant.now())).map(_.map((u, gs) =>
+              AuthSession(u, gs, isAdmin = false, via)
+            ))
         }
     }
 
   /** 利用者として振る舞うセッション（自動マージなど、裏で動く処理用）。無効にされた人なら None。 */
   def asUser(id: java.util.UUID): IO[Option[AuthSession]] =
-    users.withGroups(id).map(_.filterNot(_._1.disabled).map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
+    users.withGroups(id, cfg.groupsSince(Instant.now())).map(_.map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
 
   private def byToken(token: String, mcp: Boolean = false): IO[Option[AuthSession]] =
     if JobTokens.looksLike(token) then byJob(token)
@@ -89,9 +98,6 @@ final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig) {
   private val csrf = Csrf.Policy(cfg.publicUrl).copy(trustFetchSite = true, safeMethods = Csrf.SafeWithOptions)
 
   def sameOrigin(req: Request[IO]): Boolean = Csrf.fromOwnScreen(req, csrf)
-
-  def sessionFor(userId: UUID): IO[Option[AuthSession]] =
-    users.withGroups(userId).map(_.map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
 
   private def bearer(req: Request[IO]): Option[String] =
     HttpParts.bearer(req).filter(t => ApiKeys.looksLike(t) || JobTokens.looksLike(t))

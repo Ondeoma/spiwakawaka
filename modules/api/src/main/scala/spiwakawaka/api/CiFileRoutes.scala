@@ -51,7 +51,7 @@ final class CiFileRoutes(val ci: CiStore,
     job(req, id)(j =>
       (cacheKey(req, "key"), cacheKey(req, "base")) match {
         case (Some(key), Some(base)) =>
-          files.findCache(j.repoId, List(j.ref, j.defaultBranch).distinct, key, base).flatMap {
+          files.findCache(j.repoId, j.restoreScopes, key, base).flatMap {
             case None => NoContent()
             case Some((hit, s3)) =>
               blobs.get(s3).flatMap {
@@ -69,12 +69,12 @@ final class CiFileRoutes(val ci: CiStore,
     job(req, id)(j =>
       cacheKey(req, "key").fold(err(ErrorCode.CacheKeyInvalid))(key =>
         // もうあれば受け取らない（同時に動いたジョブが同じ鍵で保存するとき、S3 に置いて消す無駄を省く）
-        files.hasCache(j.repoId, j.ref, key).ifM(
+        files.hasCache(j.repoId, j.cacheScope, key).ifM(
           NoContent(),
           receiveFile(req.body, cfg.maxAssetBytes) { (tmp, size) =>
             val s3 = CiFileStore.cacheKey(j.repoId)
             blobs.put(s3, tmp, "application/gzip") *>
-              files.addCache(j.repoId, j.ref, key, s3, size).flatMap(added => blobs.delete(s3).unlessA(added)) *>
+              files.addCache(j.repoId, j.cacheScope, key, s3, size).flatMap(added => blobs.delete(s3).unlessA(added)) *>
               NoContent()
           }
         )
@@ -110,7 +110,8 @@ final class CiFileRoutes(val ci: CiStore,
 
   private def getArtifact(req: Request[IO], ns: String, name: String, n: Int, file: String): IO[Response[IO]] =
     inRun(req, ns, name, n) { run =>
-      val a = UrlPath.decode(file).stripSuffix(".tgz")
+      // パスの部品は http4s がデコード済み（もう一度デコードすると、% を含む名前が別の名前になる）
+      val a = file.stripSuffix(".tgz")
       files.artifact(run, a).flatMap {
         case None => err(ErrorCode.ArtifactNotFound)
         case Some(s3) =>

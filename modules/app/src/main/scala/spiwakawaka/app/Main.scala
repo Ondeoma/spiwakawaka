@@ -127,15 +127,21 @@ object Main extends IOApp.Simple {
           e => Log.report(ErrorCode.HealthCheckFailed, "", e)
         )
         // MCP のツールは REST API を内部で呼ぶ。Git の Smart HTTP は /<名前空間>/<リポジトリ>.git/ の下
-        all = w.packageRoutes <+> rateLimited(health <+> w.api <+> w.mcp <+> RumRoutes.routes, rate) <+> w.gitRoutes
+        all = w.packageRoutes <+> rateLimited(health <+> w.api <+> w.mcp <+> RumRoutes.routes, rate) <+>
+          gitRateLimited(w.gitRoutes, rate)
         // ビルド済みの画面の配信。存在しないパスは index.html（SPA）
-        app = SecurityHeaders(headerPolicy)(cfg.staticDir.fold(all)(d =>
-          all <+> Spa.routes(
-            d,
-            Spa.startsWith("api", "auth", "oauth", "mcp", "healthz", "v2"),
-            appNames = w.sessions.appNames
-          )
+        spa <- Resource.eval(cfg.staticDir.traverse(d =>
+          Spa.indexHtml(d).map { indexHtml =>
+            val csp = spaCsp(indexHtml)
+            Spa.routes(
+              d,
+              Spa.startsWith("api", "auth", "oauth", "mcp", "healthz", "v2"),
+              finish = (_, r) => r.putHeaders("Content-Security-Policy" -> csp),
+              appNames = w.sessions.appNames
+            )
+          }
         ))
+        app = SecurityHeaders(headerPolicy)(spa.fold(all)(all <+> _))
         // バックエンドの要求をトレース・メトリクス・アクセスログにする（画面のファイル・/healthz は除く）
         httpApp <- HttpTelemetry(
           Errors.handle(app.orNotFound, ErrorCode.Unexpected),
@@ -278,11 +284,42 @@ object Main extends IOApp.Simple {
    * ログイン（/auth/…）と OAuth の認可の画面（/oauth/authorize）を RATE_LIMIT_AUTH（既定 20）、
    * OAuth のトークンの発行・失効（/oauth/token・/oauth/revoke）と公開の API（/api/public/…）を RATE_LIMIT_PUBLIC（既定 120）で数える。
    * ランナーの登録（/api/runner/register）はログインの要らない入口なので RATE_LIMIT_AUTH で数える。
+   * ログインしていない人（資格情報も Cookie も無い要求）のリポジトリの API（公開のリポジトリの閲覧。検索・blame・比較など重いものを含む）と
+   * Git の取得（Smart HTTP）は RATE_LIMIT_PUBLIC で数える。
    */
   private def rateLimited(routes: HttpRoutes[IO], cfg: RateLimitConfig): HttpRoutes[IO] =
     RateLimit.standard(routes, cfg, ErrorCode.TooManyRequests)(b => {
       case RateLimit.Path("api" :: "runner" :: "register" :: Nil) => b.auth
+      case req @ RateLimit.Path("api" :: "repos" :: _ :: _ :: _) if anonymous(req) => b.public
     })
+
+  /** Git の Smart HTTP（/<名前空間>/<リポジトリ>.git/…）のうち、ログインしていない人の取得を RATE_LIMIT_PUBLIC で数える。 */
+  private def gitRateLimited(routes: HttpRoutes[IO], cfg: RateLimitConfig): HttpRoutes[IO] =
+    RateLimit.standard(routes, cfg, ErrorCode.TooManyRequests)(b => {
+      case req @ RateLimit.Path(_ :: _ :: ("info" | "git-upload-pack") :: _) if anonymous(req) => b.public
+    })
+
+  /** 資格情報（Authorization）もセッションの Cookie も付いていない要求。 */
+  private def anonymous(req: Request[IO]): Boolean =
+    req.headers.get[org.http4s.headers.Authorization].isEmpty && req.cookies.isEmpty
+
+  /**
+   * 画面の CSP。スクリプトは自分のサイトのものと、index.html に直接書いたもの（テーマの読み込み。ハッシュで許す）だけ。
+   * 利用者のコードを表示するので、エスケープを誤ったときの歯止めにする。skorimako のブラウザの観測（RUM）が設定されていれば、
+   * その読み込みと送信も許す。画像はアイコン（外部の https）のため広めにする。
+   */
+  def spaCsp(indexHtml: String, rum: Option[String] = RumRoutes.origin): String =
+    List(
+      "default-src 'self'",
+      ("script-src 'self'" :: Spa.inlineScriptHashes(indexHtml) ++ rum.toList).mkString(" "),
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https:",
+      ("connect-src 'self'" :: rum.toList ++ SecurityHeaders.ssoOrigin.toList).mkString(" "),
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'self'",
+      "form-action 'self'"
+    ).mkString("; ")
 
   /** すべての応答に付けるセキュリティのヘッダー（個別に付けたものはそのまま）。画面を他のサイトの iframe に埋め込ませない。 */
   private val headerPolicy = SecurityHeaders.Policy(

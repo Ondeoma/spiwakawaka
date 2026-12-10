@@ -60,7 +60,7 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
   private def postService(req: Request[IO], ns: String, name: String, upload: Boolean): IO[Response[IO]] = {
     // Git のクライアントが付ける形だけを受ける（ブラウザのフォームからの送信を断る）
     val expected = s"application/x-${if upload then UploadPack else ReceivePack}-request"
-    if !req.contentType.exists(t => s"${t.mediaType.mainType}/${t.mediaType.subType}".equalsIgnoreCase(expected)) then
+    if !RouteSupport.mediaType(req).exists(_.equalsIgnoreCase(expected)) then
       text(Status.UnsupportedMediaType, s"Content-Type は $expected にしてください")
     else service(req, ns, name, upload)
   }
@@ -70,7 +70,13 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
       val changes = Ref.unsafe[IO, List[RefChange]](Nil)
       val body = fs2.io.readOutputStream[IO](64 * 1024) { out =>
         fs2.io.toInputStreamResource(req.body).use { raw =>
-          if upload then IO.blocking(git.use(c.repo.id)(r => uploadPack(r, req).upload(input(req, raw), out, null)))
+          if upload then
+            IO.blocking(git.use(c.repo.id)(r =>
+              uploadPack(
+                r,
+                req
+              ).upload(GitHttpRoutes.Bounded(input(req, raw), GitHttpRoutes.MaxUploadRequest), out, null)
+            ))
           else
             repos.protections(c.repo.id).flatMap { ps =>
               IO.blocking(git.use(c.repo.id)(r => receive(r, c, ps, input(req, raw), out)))
@@ -119,7 +125,7 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
     rp.setPreReceiveHook((_, cmds) =>
       cmds.asScala.foreach(cmd =>
         if cmd.getResult == Result.NOT_ATTEMPTED then
-          check(c, ps, cmd).foreach(m => cmd.setResult(Result.REJECTED_OTHER_REASON, m))
+          check(r, c, ps, cmd).foreach(m => cmd.setResult(Result.REJECTED_OTHER_REASON, m))
       )
     )
     // receive の後はコマンドの一覧が片付けられるので、post-receive で受け取る
@@ -137,7 +143,7 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
   }
 
   /** push の 1 つの参照の更新を許すか（許さないなら理由）。 */
-  private def check(c: RepoCtx, ps: List[ProtectedBranch], cmd: ReceiveCommand): Option[String] = {
+  private def check(r: SpwRepository, c: RepoCtx, ps: List[ProtectedBranch], cmd: ReceiveCommand): Option[String] = {
     val name = cmd.getRefName
     val del = cmd.getType == Type.DELETE
     if name.startsWith(Constants.R_HEADS) then {
@@ -149,6 +155,8 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
           if del then Option.unless(p.allowDelete)("保護されたブランチは消せません")
           else if cmd.getType == Type.UPDATE_NONFASTFORWARD && !p.allowForce then Some("保護されたブランチには強制 push できません")
           else if p.requirePr && cmd.getType != Type.CREATE then Some("保護されたブランチです。プルリクエストでマージしてください")
+          else if cmd.getType == Type.CREATE && !GitHttpRoutes.canCreate(r, ps, b, c.isAdmin, cmd.getNewId) then
+            Some("保護されたブランチの名前です。既にある保護されたブランチにあるコミットからだけ作れます")
           else None
         }
     } else if name.startsWith(Constants.R_TAGS) then {
@@ -174,12 +182,11 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
   /** 読み取り（upload）か書き込み（receive）の権限を確かめる。資格情報が要るなら 401（Basic の入力を促す）。 */
   private def authorize(req: Request[IO], ns: String, name: String, upload: Boolean)(
     f: RepoCtx => IO[Response[IO]]): IO[Response[IO]] =
-    auth.check(req, ns, name, write = !upload).flatMap {
-      case Right(c) => f(c)
-      case Left(GitAuth.Denied.Challenge) => challenge
-      case Left(GitAuth.Denied.NotFound) => IO.pure(Response(Status.NotFound))
-      case Left(GitAuth.Denied.Forbidden(m)) => text(Status.Forbidden, m)
-    }
+    GitAuth.authorize(auth, req, ns, name, write = !upload) {
+      case GitAuth.Denied.Challenge => challenge
+      case GitAuth.Denied.NotFound => IO.pure(Response(Status.NotFound))
+      case GitAuth.Denied.Forbidden(m) => text(Status.Forbidden, m)
+    }(f)
 
   private val challenge = SessionAuth.challenge
 
@@ -191,4 +198,56 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
       "Cache-Control" -> "no-cache, max-age=0, must-revalidate",
       "Pragma" -> "no-cache"
     )
+}
+
+object GitHttpRoutes {
+
+  /** git-upload-pack の要求の本文（欲しいもの・持っているものの一覧）の上限。gzip を解いた後で数える。 */
+  val MaxUploadRequest: Long = 64L * 1024 * 1024
+
+  /** 読める大きさに上限のある入力（超えたら IOException で止める）。 */
+  final class Bounded(in: InputStream, max: Long) extends java.io.FilterInputStream(in) {
+    private var count = 0L
+
+    private def add(n: Long): Unit = {
+      count += n.max(0)
+      if count > max then throw new java.io.IOException(s"要求の本文が大きすぎます（上限 ${max / 1024 / 1024} MB）")
+    }
+
+    override def read(): Int = {
+      val b = super.read()
+      if b >= 0 then add(1)
+      b
+    }
+
+    override def read(buf: Array[Byte], off: Int, len: Int): Int = {
+      val n = super.read(buf, off, len)
+      add(n)
+      n
+    }
+
+    override def skip(n: Long): Long = {
+      val k = super.skip(n)
+      add(k)
+      k
+    }
+  }
+
+  /** ブランチ branch を target で新しく作ってよいか（保護ブランチの規則。Protection.createAllowed）。 */
+  def canCreate(r: org.eclipse.jgit.lib.Repository,
+                ps: List[ProtectedBranch],
+                branch: String,
+                isAdmin: Boolean,
+                target: org.eclipse.jgit.lib.ObjectId): Boolean = {
+    lazy val heads = r.getRefDatabase.getRefsByPrefix(Constants.R_HEADS).asScala.toList.flatMap(x =>
+      Option(x.getObjectId).map(x.getName.stripPrefix(Constants.R_HEADS) -> _)
+    ).toMap
+    Protection.createAllowed(
+      ps,
+      branch,
+      isAdmin,
+      heads.keys.toList,
+      b => scala.util.Try(GitRead.isAncestor(r, target, heads(b))).getOrElse(false)
+    )
+  }
 }

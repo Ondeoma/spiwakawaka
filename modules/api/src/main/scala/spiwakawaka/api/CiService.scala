@@ -163,7 +163,8 @@ final class CiService(ci: CiStore,
       case Some(c) =>
         for {
           repo <- repos.repoById(c.repoId)
-          secrets <- ci.secretValues(c.repoId, c.spec.secrets)
+          // プルリクエストのジョブには渡さない（PR の側のコードが動くので、レビューを通っていない変更から値を読み出させない）
+          secrets <- ci.secretValues(c.repoId, if c.event == "pull_request" then Nil else c.spec.secrets)
           run <- ci.run(c.runId)
           _ <- (repo, run).tupled.traverse_((r, x) =>
             ci.setStatus(r.id, x.sha, x.scope, context(x), "running", "実行しています", Some(link(r, x)))

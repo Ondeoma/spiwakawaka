@@ -716,8 +716,11 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
       hideDenied = false
     )
     val tools = McpRoutes.this.tools
+    // CI のジョブのトークンでは使わせない（ジョブに要る API は RouteSupport.jobAllowed のものだけ）
     def session(req: Request[IO], auth: Authorization) =
-      sessions.fromRequest(Request[IO](Method.GET, Uri.unsafeFromString("/mcp")).putHeaders(auth))
+      sessions.fromRequest(Request[IO](Method.GET, Uri.unsafeFromString("/mcp")).putHeaders(auth)).map(
+        _.filterNot(_.isJob)
+      )
     def unauthorized = Errors.respond(ErrorCode.McpApiKeyRequired)
     def context(req: Request[IO], auth: Authorization, s: AuthSession) =
       new McpCaller(api, auth, List(McpHeader -> "1"))

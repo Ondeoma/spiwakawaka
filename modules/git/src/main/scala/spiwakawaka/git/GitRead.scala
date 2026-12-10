@@ -34,9 +34,14 @@ object GitRead {
 
   def isEmpty(r: Repository): Boolean = r.getRefDatabase.getRefsByPrefix(Constants.R_HEADS).isEmpty
 
-  /** リビジョン（ブランチ名・タグ名・SHA・HEAD）をコミットにする。無ければ None。 */
+  /** リビジョン（ブランチ名・タグ名・SHA・HEAD）をコミットにする。無ければ None（形の正しくない式も None）。 */
   def resolveCommit(r: Repository, rev: String): Option[ObjectId] =
-    Option(r.resolve(qualify(r, rev) + "^{commit}"))
+    try Option(r.resolve(qualify(r, rev) + "^{commit}"))
+    catch {
+      case _: org.eclipse.jgit.errors.RevisionSyntaxException | _: IllegalArgumentException |
+          _: org.eclipse.jgit.errors.AmbiguousObjectException | _: org.eclipse.jgit.errors.IncorrectObjectTypeException =>
+        None
+    }
 
   /** ブランチ名とタグ名の両方にある名前はブランチを優先する（refs/heads/ を付ける）。 */
   private def qualify(r: Repository, rev: String): String =

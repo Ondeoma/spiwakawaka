@@ -134,17 +134,13 @@ final class OciRoutes(protected val svc: PackageService,
 
   /** 本文を部分として S3 に置く。全体の大きさを返す。 */
   private def appendPart(body: Stream[IO, Byte], u: OciUploadRow): IO[Either[Response[IO], Long]] =
-    fs2.io.file.Files[IO].tempFile.use { tmp =>
-      body.take(cfg.maxPackageBytes - u.size + 1).through(fs2.io.file.Files[IO].writeAll(tmp)).compile.drain *>
-        fs2.io.file.Files[IO].size(tmp).flatMap { n =>
-          if u.size + n > cfg.maxPackageBytes then tooLarge.map(Left(_))
-          else if n == 0 then IO.pure(Right(u.size))
-          else
-            blobs.put(partKey(u.id, u.parts), tmp, "application/octet-stream") *> oci.addPart(u, n).flatMap(ok =>
-              if ok then IO.pure(Right(u.size + n)) else ociError(ErrorCode.OciRangeInvalid).map(Left(_))
-            )
-        }
-    }
+    TempUpload.receive(body, cfg.maxPackageBytes - u.size) { (tmp, n, _) =>
+      if n == 0 then IO.pure(Right(u.size))
+      else
+        blobs.put(partKey(u.id, u.parts), tmp, "application/octet-stream") *> oci.addPart(u, n).flatMap(ok =>
+          if ok then IO.pure(Right(u.size + n)) else ociError(ErrorCode.OciRangeInvalid).map(Left(_))
+        )
+    }.flatMap(_.fold(_ => tooLarge.map(Left(_)), IO.pure))
 
   /** 終える: 今までの部分と本文（最後の部分）をつないで blob にする。 */
   private def putUpload(req: Request[IO], ns: String, name: String, id: String): IO[Response[IO]] =
@@ -224,7 +220,7 @@ final class OciRoutes(protected val svc: PackageService,
   private def parseManifest(req: Request[IO], bytes: Array[Byte]): Either[String, Manifest] =
     io.circe.parser.parse(new String(bytes, "UTF-8")).left.map(_ => "JSON として読めません").flatMap { j =>
       val c = j.hcursor
-      val header = req.headers.get[`Content-Type`].map(ct => s"${ct.mediaType.mainType}/${ct.mediaType.subType}")
+      val header = RouteSupport.mediaType(req)
       val mt = header.filter(OciPath.ManifestTypes).orElse(c.get[String]("mediaType").toOption).getOrElse("")
       def digests(field: String) = c.downField(field).as[List[Json]].getOrElse(Nil).flatMap(_.hcursor.get[String](
         "digest"

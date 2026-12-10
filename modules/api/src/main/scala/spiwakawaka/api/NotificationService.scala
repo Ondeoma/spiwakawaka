@@ -21,7 +21,7 @@ final class NotificationService(store: NotificationStore, repos: RepoStore, user
       case ids =>
         (for {
           ms <- repos.members(repo)
-          us <- ids.traverse(users.withGroups).map(_.flatten)
+          us <- ids.traverse(users.withGroups(_)).map(_.flatten)
           ok = us.filter((u, gs) => Access.role(Some(AuthSession(u, gs, u.isAdmin)), repo, ms).isDefined).map(_._1.id)
           _ <- store.add(ok.map(NewNotification(_, Some(repo.id), kind, title, url, actor)))
         } yield ()).handleErrorWith(e => Log.report(ErrorCode.NotifyFailed, s"${repo.fullName} $kind", e))

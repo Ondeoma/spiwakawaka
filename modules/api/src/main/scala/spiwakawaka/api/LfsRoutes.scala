@@ -28,9 +28,9 @@ final class LfsRoutes(auth: GitAuth, lfs: LfsStore, lfsObjects: LfsObjects, blob
     case req @ POST -> Root / ns / repo / "info" / "lfs" / "objects" / "batch" => postBatch(req, ns, repo)
     case req @ GET -> Root / ns / repo / "info" / "lfs" / "objects" / oid => getObject(req, ns, repo, oid)
     case req @ PUT -> Root / ns / repo / "info" / "lfs" / "objects" / oid => putObject(req, ns, repo, oid)
-    case _ -> Root / _ / _ / "info" / "lfs" / "locks" => fail(ErrorCode.LfsLocksUnsupported)
-    case _ -> Root / _ / _ / "info" / "lfs" / "locks" / _ => fail(ErrorCode.LfsLocksUnsupported)
-    case _ -> Root / _ / _ / "info" / "lfs" / "locks" / _ / "unlock" => fail(ErrorCode.LfsLocksUnsupported)
+    case _ -> Root / _ / _ / "info" / "lfs" / "locks" => locksUnsupported()
+    case _ -> Root / _ / _ / "info" / "lfs" / "locks" / _ => locksUnsupported()
+    case _ -> Root / _ / _ / "info" / "lfs" / "locks" / _ / "unlock" => locksUnsupported()
   }
 
   private val MaxObjects = 1000
@@ -150,6 +150,9 @@ final class LfsRoutes(auth: GitAuth, lfs: LfsStore, lfsObjects: LfsObjects, blob
 
   // ---------------------------------------------------------------- 共通
 
+  /** ロックの API（501 を返すと、git lfs は push の前の確認をやめる）。 */
+  private def locksUnsupported(): IO[Response[IO]] = fail(ErrorCode.LfsLocksUnsupported)
+
   private def overQuota(used: Long): IO[Response[IO]] =
     fail(
       ErrorCode.LfsQuotaExceeded,
@@ -158,19 +161,18 @@ final class LfsRoutes(auth: GitAuth, lfs: LfsStore, lfsObjects: LfsObjects, blob
 
   private def authorize(req: Request[IO], ns: String, name: String, write: Boolean)(
     f: RepoCtx => IO[Response[IO]]): IO[Response[IO]] =
-    auth.check(req, ns, name, write).flatMap {
-      case Right(c) => f(c)
-      case Left(GitAuth.Denied.Challenge) =>
+    GitAuth.authorize(auth, req, ns, name, write) {
+      case GitAuth.Denied.Challenge =>
         SessionAuth.challenge.map(r =>
           r.withEntity(Json.obj("message" -> "アクセストークンを入れてください".asJson).noSpaces).putHeaders(LfsJson)
         )
-      case Left(GitAuth.Denied.NotFound) => fail(ErrorCode.RepoNotFound)
-      case Left(GitAuth.Denied.Forbidden(m)) => IO.pure(reply(Status.Forbidden, Json.obj("message" -> m.asJson)))
-    }
+      case GitAuth.Denied.NotFound => fail(ErrorCode.RepoNotFound)
+      case GitAuth.Denied.Forbidden(m) => IO.pure(reply(Status.Forbidden, Json.obj("message" -> m.asJson)))
+    }(f)
 
   private def reply(st: Status, j: Json): Response[IO] = Response[IO](st).withEntity(j.noSpaces).putHeaders(LfsJson)
 
-  /** エラーをログに出し、Git LFS の形（{message}）で返す。 */
+  /** エラーをログに出し、Git LFS の形（{message}）で返す（RouteSupport の fail は JSON の形が違うので使わない）。 */
   private def fail(code: ErrorCode, detail: String = ""): IO[Response[IO]] = {
     val e = if detail.isEmpty then AppError(code) else AppError(code, detail)
     Errors.respond(e).map(r => reply(r.status, Json.obj("message" -> e.message.asJson)))

@@ -193,6 +193,37 @@ class GitHttpSpec extends DbSuite {
         // 別のブランチには push できる
         st3 <- IO.blocking(push(g, tOwner, "HEAD:refs/heads/feature/x"))
         _ = assertEquals(st3, List(RemoteRefUpdate.Status.OK))
+        // PR 必須の保護ブランチの名前で新しく作れるのは、管理者か、既にある保護ブランチにあるコミットからだけ
+        _ <- api[Json](
+          http,
+          env,
+          tOwner,
+          Method.POST,
+          s"/api/repos/$full/members",
+          j(AddMemberReq(Some(other.userId), None, "write"))
+        )
+        _ <- api[Json](
+          http,
+          env,
+          tOwner,
+          Method.POST,
+          s"/api/repos/$full/protections",
+          j(ProtectedBranchReq("release/*", true, false, false, 0, Nil, false))
+        )
+        rel1 <- IO.blocking(push(g, tOther, "HEAD:refs/heads/release/1"))
+        _ = assertEquals(rel1, List(RemoteRefUpdate.Status.REJECTED_OTHER_REASON), "レビューを通っていないコミット")
+        rel2 <- IO.blocking(push(g, tOther, "refs/remotes/origin/main:refs/heads/release/2"))
+        _ = assertEquals(rel2, List(RemoteRefUpdate.Status.OK), "main にあるコミットから")
+        sha <- IO.blocking(g.getRepository.resolve("HEAD").name)
+        byApi <- api[Json](
+          http,
+          env,
+          tOther,
+          Method.POST,
+          s"/api/repos/$full/branches",
+          j(CreateRefReq("release/3", sha, None))
+        )
+        _ = assertEquals(byApi._1, Status.Forbidden, "画面・API からも同じ")
         // public にすると匿名で clone できる
         _ <- api[Json](
           http,
@@ -205,6 +236,11 @@ class GitHttpSpec extends DbSuite {
         anon2 <- IO.blocking(JGit.cloneRepository().setURI(cloneUrl).setDirectory(tmp().toFile).call()).attempt
         _ = assert(anon2.isRight, anon2.toString)
         _ = anon2.foreach(_.close())
+        // 公開のリポジトリでも、メンバーの一覧はログインした人だけ
+        anonMembers <- raw(http, env, "", Method.GET, s"/api/repos/$full/members")
+        _ = assertEquals(anonMembers._1, Status.Unauthorized)
+        members <- api[Json](http, env, tOther, Method.GET, s"/api/repos/$full/members")
+        _ = assertEquals(members._1, Status.Ok)
         // ブランチの一覧に出ている
         br <- api[Json](http, env, tOwner, Method.GET, s"/api/repos/$full/branches")
         _ = assert(br._2.exists(_.noSpaces.contains("feature/x")), br.toString)
@@ -277,6 +313,57 @@ class GitHttpSpec extends DbSuite {
           ok[JobAssignmentDto](http, env, rt, Method.POST, "/api/runner/poll", j(RunnerPollReq(0, "test")))
         )
         _ = assert(jobs.forall(_.steps.nonEmpty))
+        // ジョブのトークン: 読み取り・リリース・コミットの状態だけ。実行を始めた人の名前での承認・マージ・設定の変更・push はできない
+        pushJob = jobs.find(_.event == "push").get
+        prJob = jobs.find(_.event == "pull_request").get
+        jt = pushJob.token
+        jRead <- api[Json](http, env, jt, Method.GET, s"/api/repos/$full/pulls/$n")
+        _ = assertEquals(jRead._1, Status.Ok)
+        jApprove <-
+          api[Json](http, env, jt, Method.POST, s"/api/repos/$full/pulls/$n/reviews", j(ReviewReq("approve", None)))
+        _ = assertEquals(jApprove._1, Status.Forbidden)
+        jComment <-
+          api[Json](
+            http,
+            env,
+            jt,
+            Method.POST,
+            s"/api/repos/$full/pulls/$n/reviews",
+            j(ReviewReq("comment", Some("x")))
+          )
+        _ = assertEquals(jComment._1, Status.Forbidden)
+        jMerge <-
+          api[Json](http, env, jt, Method.POST, s"/api/repos/$full/pulls/$n/merge", j(MergeReq("merge", None, None)))
+        _ = assertEquals(jMerge._1, Status.Forbidden)
+        jPatch <-
+          api[Json](http, env, jt, Method.PATCH, s"/api/repos/$full", Some(Json.obj("description" -> "x".asJson)))
+        _ = assertEquals(jPatch._1, Status.Forbidden)
+        jRerun <- api[Json](http, env, jt, Method.POST, s"/api/repos/$full/runs/1/rerun")
+        _ = assertEquals(jRerun._1, Status.Forbidden)
+        jStatus <- api[Json](
+          http,
+          env,
+          jt,
+          Method.POST,
+          s"/api/repos/$full/statuses/${pushJob.sha}",
+          j(StatusReq("ext/lint", "success", None, None))
+        )
+        _ = assert(jStatus._1.isSuccess, jStatus.toString)
+        prStatus <- api[Json](
+          http,
+          env,
+          prJob.token,
+          Method.POST,
+          s"/api/repos/$full/statuses/${prJob.sha}",
+          j(StatusReq("ext/lint", "success", None, None))
+        )
+        _ = assertEquals(prStatus._1, Status.Forbidden, "プルリクエストのジョブは読み取りだけ")
+        jPush <- IO.blocking(push(g, jt, "HEAD:refs/heads/from-job")).attempt
+        _ = assert(jPush.isLeft || jPush.exists(_.forall(_ != RemoteRefUpdate.Status.OK)), jPush.toString)
+        jClone <- IO.blocking(JGit.cloneRepository().setURI(s"${env.url}/$full.git").setDirectory(tmp().toFile)
+          .setCredentialsProvider(cred(jt)).call()).attempt
+        _ = assert(jClone.isRight, jClone.toString)
+        _ = jClone.foreach(_.close())
         // キャッシュと成果物（実行中のジョブだけ受け渡しできる）
         a0 = jobs.head
         cachePath = s"/api/runner/jobs/${a0.jobId}/cache"
@@ -343,6 +430,69 @@ class GitHttpSpec extends DbSuite {
         _ = assertEquals(after.pull.state, "merged")
         branches <- ok[Json](http, env, tok, Method.GET, s"/api/repos/$full/branches")
         _ = assert(!branches.noSpaces.contains("\"topic\""), "マージの後に元のブランチを消す")
+        _ = g.close()
+      } yield ()
+    }
+  }
+
+  withDb("元のブランチに最後に push した人の承認は数えない") { xa =>
+    (ApiTestEnv.resource(xa), EmberClientBuilder.default[IO].build).tupled.use { (env, http) =>
+      for {
+        owner <- user(xa, "Owner")
+        b <- user(xa, "B")
+        c <- user(xa, "C")
+        r <- repo(xa, owner)
+        _ <- env.w.git.init(r.id, "main")
+        full = r.fullName
+        tOwner <- ApiTestEnv.token(xa, owner)
+        tB <- ApiTestEnv.token(xa, b)
+        tC <- ApiTestEnv.token(xa, c)
+        _ <- List(b, c).traverse_(u =>
+          api[Json](
+            http,
+            env,
+            tOwner,
+            Method.POST,
+            s"/api/repos/$full/members",
+            j(AddMemberReq(Some(u.userId), None, "write"))
+          )
+        )
+        dir = tmp()
+        g <- IO.blocking(JGit.cloneRepository().setURI(s"${env.url}/$full.git").setDirectory(dir.toFile)
+          .setCredentialsProvider(cred(tOwner)).call())
+        _ <- IO.blocking {
+          write(dir, "a.txt" -> "a\n")
+          commitAll(g, "最初")
+          push(g, tOwner, "HEAD:refs/heads/main")
+          write(dir, "a.txt" -> "b\n")
+          commitAll(g, "A の変更")
+          push(g, tOwner, "HEAD:refs/heads/topic")
+        }
+        pr <- ok[PullDetailDto](
+          http,
+          env,
+          tOwner,
+          Method.POST,
+          s"/api/repos/$full/pulls",
+          j(CreatePullReq("変更", None, "topic", "main", None))
+        )
+        n = pr.pull.number
+        // B が A の PR に自分のコミットを足して、自分で承認する
+        _ <- IO.blocking {
+          write(dir, "a.txt" -> "c\n")
+          commitAll(g, "B の変更")
+          push(g, tB, "HEAD:refs/heads/topic")
+        }
+        // push の後の処理（PR の先頭を進める）は応答の後に動くので、先頭が変わるまで待つ
+        _ <- ok[PullDetailDto](http, env, tOwner, Method.GET, s"/api/repos/$full/pulls/$n").iterateUntil(d =>
+          d.pull.headSha != pr.pull.headSha
+        ).timeout(scala.concurrent.duration.Duration(10, "s"))
+        _ <- api[Json](http, env, tB, Method.POST, s"/api/repos/$full/pulls/$n/reviews", j(ReviewReq("approve", None)))
+        byB <- ok[PullDetailDto](http, env, tOwner, Method.GET, s"/api/repos/$full/pulls/$n")
+        _ = assertEquals(byB.pull.approvals, 0, "最後に push した人の承認")
+        _ <- api[Json](http, env, tC, Method.POST, s"/api/repos/$full/pulls/$n/reviews", j(ReviewReq("approve", None)))
+        byC <- ok[PullDetailDto](http, env, tOwner, Method.GET, s"/api/repos/$full/pulls/$n")
+        _ = assertEquals(byC.pull.approvals, 1)
         _ = g.close()
       } yield ()
     }

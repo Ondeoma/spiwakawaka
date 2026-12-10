@@ -34,7 +34,7 @@ final class PackageService(val packages: PackageStore,
     repos.namespace(nsName).flatMap(_.traverse { ns =>
       (packages.byName(ns.id, tpe, name), repos.namespaceMembers(ns.id), sameNamespaceJob(s, ns.id)).mapN {
         (p, ms, job) =>
-          PkgCtx(s, ns, p, PackageAccess.role(s, p.map(_.visibility), ms, job))
+          PkgCtx(s, ns, p, PackageAccess.role(s, p.map(_.visibility), ms, job, p.flatMap(_.repoId)))
       }
     })
 
@@ -54,9 +54,8 @@ final class PackageService(val packages: PackageStore,
         s,
         Some(p.pkg.visibility),
         members.getOrElse(p.pkg.namespaceId, Nil),
-        jobNs.contains(
-          p.pkg.namespaceId
-        )
+        jobNs.contains(p.pkg.namespaceId),
+        p.pkg.repoId
       ).map(p -> _)
     )
 
@@ -100,9 +99,8 @@ final class PackageService(val packages: PackageStore,
               contentType: String,
               overwrite: Boolean): IO[Either[ErrorCode, (Package, PackageVersionRow)]] =
     for {
-      p <- c.pkg.fold(packages.ensure(c.ns.id, tpe, name, c.jobRepo))(p =>
-        if p.repoId.isEmpty && c.jobRepo.isDefined then packages.ensure(c.ns.id, tpe, name, c.jobRepo) else IO.pure(p)
-      )
+      // ジョブが作ったものは、ジョブのリポジトリに結び付ける（ジョブが書けるのは、結び付いたものか、まだ無いものだけ）
+      p <- c.pkg.fold(packages.ensure(c.ns.id, tpe, name, c.jobRepo))(IO.pure)
       _ <- store(tmp, b)
       vc <- packages.ensureVersion(p.id, version, c.s.map(_.userId))
       (v, created) = vc

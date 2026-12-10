@@ -182,7 +182,7 @@ final class ReleaseRoutes(releases: ReleaseStore,
         case None => err(ErrorCode.AssetNameInvalid)
         case Some(n) if !AssetName.matches(n) || n == "." || n == ".." => err(ErrorCode.AssetNameInvalid)
         case Some(n) =>
-          val ct = req.contentType.map(x => s"${x.mediaType.mainType}/${x.mediaType.subType}").getOrElse(
+          val ct = RouteSupport.mediaType(req).getOrElse(
             "application/octet-stream"
           )
           receiveFile(req.body, cfg.maxAssetBytes) { (tmp, size) =>
@@ -197,7 +197,8 @@ final class ReleaseRoutes(releases: ReleaseStore,
 
   private def getAsset(req: Request[IO], ns: String, name: String, id: UUID, file: String): IO[Response[IO]] =
     inRelease(req, ns, name, id)((_, rel) =>
-      releases.asset(rel.id, UrlPath.decode(file)).flatMap {
+      // パスの部品は http4s がデコード済み（もう一度デコードすると、% を含む名前が別の名前になる）
+      releases.asset(rel.id, file).flatMap {
         case None => err(ErrorCode.AssetNotFound)
         case Some(a) =>
           blobs.get(a.s3Key).flatMap {

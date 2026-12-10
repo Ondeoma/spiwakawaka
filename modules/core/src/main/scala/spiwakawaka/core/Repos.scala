@@ -93,8 +93,17 @@ object Access {
    * 利用者のリポジトリへの権限。システム管理者は管理、メンバーは名前空間とリポジトリのうち強いほう、
    * 社内はログインした人を読み取り、公開はだれでも読み取り。アーカイブしたリポジトリは、管理者以外は読み取りまで。
    * システム管理者であることで得る権限は、トークンのスコープまで（write のトークンは書き込みまで）。
+   * read のトークンは、メンバーとして得る権限も読み取りまで（管理者向けの設定を読ませない）。write のトークンは、メンバーとしての
+   * 管理の権限をそのまま使える（リポジトリの管理者が API で設定を変えられるように）。
    */
-  def role(s: Option[AuthSession], repo: Repo, members: List[Member]): Option[Role] = {
+  def role(s: Option[AuthSession], repo: Repo, members: List[Member]): Option[Role] =
+    readCapped(s, roleOf(s, repo, members))
+
+  /** read のトークンなら読み取りまでに抑える。 */
+  private def readCapped(s: Option[AuthSession], r: Option[Role]): Option[Role] =
+    if s.exists(_.roleCap.contains(Role.Read)) then r.map(Ordering[Role].min(_, Role.Read)) else r
+
+  private def roleOf(s: Option[AuthSession], repo: Repo, members: List[Member]): Option[Role] = {
     val base = s.map(_.via) match {
       // CI のジョブのトークンは、そのジョブのリポジトリだけ（読み取り。書き込みを許したジョブは Write まで）
       case Some(AuthVia.Job(_, r, w)) => Option.when(r == repo.id)(if w then Role.Write else Role.Read)
@@ -113,12 +122,18 @@ object Access {
   def matches(a: AuthSession, m: Member): Boolean =
     m.userId.contains(a.userId) || m.groupName.exists(a.groupNames.contains)
 
-  /** 名前空間への権限（リポジトリの作成は Admin）。CI のジョブのトークンは名前空間の権限を持たない。システム管理者のトークンはスコープまで。 */
+  /**
+   * 名前空間への権限（リポジトリの作成は Admin）。CI のジョブのトークンは名前空間の権限を持たない。システム管理者のトークンはスコープまで。
+   * read のトークンは読み取りまで。
+   */
   def namespaceRole(s: AuthSession, members: List[Member]): Option[Role] =
     if s.isJob then None
     else
-      (Option.when(s.isAdmin)(s.capped(Role.Admin)).toList ++
-        members.filter(m => m.namespace && matches(s, m)).map(_.role)).maxOption
+      readCapped(
+        Some(s),
+        (Option.when(s.isAdmin)(s.capped(Role.Admin)).toList ++
+          members.filter(m => m.namespace && matches(s, m)).map(_.role)).maxOption
+      )
 }
 
 object Protection {
@@ -130,4 +145,17 @@ object Protection {
   /** その人に効く規則（管理者が飛ばせる規則は、管理者には効かない）。 */
   def effective(ps: List[ProtectedBranch], branch: String, isAdmin: Boolean): Option[ProtectedBranch] =
     find(ps, branch).filterNot(_.adminsBypass && isAdmin)
+
+  /**
+   * ブランチを新しく作ってよいか。PR 必須の規則に当たる名前なら、リポジトリの管理者か、空のリポジトリ（最初の push）か、
+   * 作る先のコミットが、既にある PR 必須の保護ブランチのどれかから辿れる（レビューを通っていないコミットを含まない）ときだけ。
+   * reachable(b) は、作る先がブランチ b から辿れるか。
+   */
+  def createAllowed(ps: List[ProtectedBranch],
+                    branch: String,
+                    isAdmin: Boolean,
+                    existing: List[String],
+                    reachable: String => Boolean): Boolean =
+    isAdmin || existing.isEmpty || !find(ps, branch).exists(_.requirePr) ||
+      existing.exists(b => b != branch && find(ps, b).exists(_.requirePr) && reachable(b))
 }

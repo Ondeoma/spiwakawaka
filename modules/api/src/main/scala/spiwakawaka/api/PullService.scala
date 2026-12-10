@@ -27,6 +27,15 @@ final class PullService(pulls: PullStore,
 
   private def url(repo: Repo, p: PullRow) = Paths.pull(repo.fullName, p.number)
 
+  /**
+   * マージの試しの結果を、(リポジトリ, 対象の先頭, 元の先頭) ごとに覚える（同じ組なら結果は変わらない）。
+   * 画面の表示と自動マージの確認のたびにメモリ上でマージを試さず、参照が動いたときだけ試す。
+   */
+  private val mergeable = PullService.MergeCache[(UUID, String, String), Boolean](1000)
+
+  private def canMerge(repoId: UUID, r: org.eclipse.jgit.lib.Repository, target: ObjectId, head: ObjectId): Boolean =
+    mergeable.getOrElseUpdate((repoId, target.name, head.name), GitWrite.canMerge(r, target, head))
+
   private def heads(repo: Repo,
                     source: String,
                     target: String): IO[(Option[ObjectId], Option[ObjectId], Option[ObjectId])] =
@@ -138,7 +147,7 @@ final class PullService(pulls: PullStore,
           else GitRead.commitsBetween(r, ObjectId.fromString(p.baseSha), head, 250)
         val mergeable =
           if p.state != "open" then None
-          else GitRead.branchHead(r, p.targetBranch).map(t => GitWrite.canMerge(r, t, head))
+          else GitRead.branchHead(r, p.targetBranch).map(t => canMerge(c.repo.id, r, t, head))
         (commits, mergeable)
       }
       (commits, mergeable) = info
@@ -197,7 +206,7 @@ final class PullService(pulls: PullStore,
         reviews <- pulls.reviews(p.id)
         statuses <- ci.statuses(c.repo.id, p.headSha)
         mergeable <- git.withRepo(c.repo.id)(r =>
-          GitRead.branchHead(r, p.targetBranch).map(t => GitWrite.canMerge(r, t, ObjectId.fromString(p.headSha)))
+          GitRead.branchHead(r, p.targetBranch).map(t => canMerge(c.repo.id, r, t, ObjectId.fromString(p.headSha)))
         )
         b <- blockersFor(c, p, counts.get(p.id).fold(0)(_._2), reviews, statuses, mergeable)
       } yield b
@@ -235,12 +244,16 @@ final class PullService(pulls: PullStore,
       )
     }
 
-  /** 今の先頭と今の対象ブランチに対する承認をした人（人ごとに最後のレビューで判断する）。 */
+  /**
+   * 今の先頭と今の対象ブランチに対する承認をした人（人ごとに最後のレビューで判断する）。
+   * 元のブランチに最後に push した人は除く（PullStore.counts と同じ規則）。
+   */
   private def approvers(p: PullRow, reviews: List[ReviewRow]): List[UUID] =
     reviews.filter(_.state != "commented").groupBy(_.authorId).toList.flatMap { (who, rs) =>
       val last = rs.maxBy(_.createdAt)
-      who.filter(_ =>
-        last.state == "approved" && last.headSha == p.headSha && last.targetBranch == p.targetBranch
+      who.filter(w =>
+        last.state == "approved" && last.headSha == p.headSha && last.targetBranch == p.targetBranch &&
+          !p.headPushedBy.contains(w)
       )
     }
 
@@ -260,7 +273,7 @@ final class PullService(pulls: PullStore,
     }.flatMap { needs =>
       if needs.isEmpty then IO.pure(Nil)
       else
-        approvers(p, reviews).traverse(users.withGroups).map(_.flatten).map { us =>
+        approvers(p, reviews).traverse(users.withGroups(_)).map(_.flatten).map { us =>
           def approved(owners: List[String]) =
             us.exists((u, gs) => owners.exists(CodeOwners.isOwner(_, u.login, u.email, gs.map(_.name).toSet)))
           needs.filterNot((_, os) => approved(os)).groupMap(_._2)(_._1).toList.sortBy(_._2.head).map { (os, fs) =>
@@ -272,12 +285,14 @@ final class PullService(pulls: PullStore,
 
   /** マージする。成功したら動いた参照（対象ブランチと、消したマージ元）を返す（push の後の処理は呼び出し側で行う）。 */
   def merge(c: RepoCtx, s: AuthSession, p: PullRow, req: MergeReq): Res[List[RefChange]] =
-    if !Set("merge", "squash", "fast-forward").contains(req.method) then
+    // ジョブのトークンは、実行を始めた人の名前で動く。その人の権限でマージさせない
+    if s.isJob then IO.pure(Left(AppError(ErrorCode.PullActionByJob)))
+    else if !Set("merge", "squash", "fast-forward").contains(req.method) then
       IO.pure(Left(AppError(ErrorCode.MergeMethodInvalid)))
     else if p.state != "open" then IO.pure(Left(AppError(ErrorCode.PullNotOpen)))
     else
-      detail(c, p).flatMap { d =>
-        if d.blockers.nonEmpty then IO.pure(Left(AppError(ErrorCode.PullNotMergeable, Some(d.blockers.mkString("・")))))
+      blockers(c, p).flatMap { bs =>
+        if bs.nonEmpty then IO.pure(Left(AppError(ErrorCode.PullNotMergeable, Some(bs.mkString("・")))))
         else {
           val who = Idents.of(s)
           val msg = req.message.map(_.trim).filter(_.nonEmpty).getOrElse(
@@ -324,7 +339,7 @@ final class PullService(pulls: PullStore,
     val want = ids.distinct
     if want.size > 10 || p.authorId.exists(want.contains) then IO.pure(Left(AppError(ErrorCode.ReviewerInvalid)))
     else
-      want.traverse(users.withGroups).map(_.flatten).flatMap { us =>
+      want.traverse(users.withGroups(_)).map(_.flatten).flatMap { us =>
         val readable =
           us.filter((u, gs) => Access.role(Some(AuthSession(u, gs, u.isAdmin)), c.repo, c.members).isDefined)
         if readable.size != want.size then IO.pure(Left(AppError(ErrorCode.ReviewerInvalid)))
@@ -391,7 +406,7 @@ final class PullService(pulls: PullStore,
             base <- git.withRepo(repo.id)(r =>
               GitRead.branchHead(r, p.targetBranch).flatMap(t => GitRead.mergeBase(r, t, h)).map(_.name)
             )
-            _ <- pulls.setHead(p.id, h.name, base.getOrElse(p.baseSha))
+            _ <- pulls.moveHead(p.id, h.name, base.getOrElse(p.baseSha), who.map(_.id))
             next <- pulls.byId(p.id)
             _ <- next.traverse_(n => announce(repo, n, who, "synchronized") *> ciSvc.onPull(repo, n, who.map(_.id)))
           } yield ()
@@ -414,6 +429,8 @@ final class PullService(pulls: PullStore,
     }
     state match {
       case None => IO.pure(Left(AppError(ErrorCode.ReviewStateInvalid)))
+      // ジョブのトークンは、実行を始めた人（やり直した人を含む）の名前で動く。その人の承認として数えさせない
+      case Some(st) if st != "commented" && s.isJob => IO.pure(Left(AppError(ErrorCode.PullActionByJob)))
       case Some(st) if st != "commented" && p.authorId.contains(s.userId) =>
         IO.pure(Left(AppError(ErrorCode.OwnReviewNotAllowed)))
       // 承認・変更の依頼は、書き込みの権限のある人だけ（読めるだけの人の承認で保護ブランチの条件を満たせないように）
@@ -492,5 +509,22 @@ final class PullService(pulls: PullStore,
           p.authorId.toSet
         )
       } yield Right(id)
+  }
+}
+
+object PullService {
+
+  /** 件数に上限のある覚え書き（古く使われていないものから捨てる）。値の計算は鍵ごとに 1 回とは限らない（結果は同じ）。 */
+  final class MergeCache[K, V](max: Int) {
+    private val m = new java.util.LinkedHashMap[K, V](64, 0.75f, true) {
+      override def removeEldestEntry(e: java.util.Map.Entry[K, V]): Boolean = size() > max
+    }
+
+    def getOrElseUpdate(k: K, v: => V): V =
+      m.synchronized(Option(m.get(k))).getOrElse {
+        val x = v
+        m.synchronized(m.put(k, x))
+        x
+      }
   }
 }

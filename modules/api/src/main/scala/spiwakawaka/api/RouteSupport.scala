@@ -54,7 +54,7 @@ trait RouteSupport extends RouteHelpers {
     }
 
   private def checked(req: Request[IO], s: AuthSession)(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
-    if s.isJob && !RouteSupport.jobAllowed(req.pathInfo.segments.map(_.decoded()).toList) then
+    if s.isJob && !RouteSupport.jobAllowed(req.method, req.pathInfo.segments.map(_.decoded()).toList) then
       err(ErrorCode.JobTokenScope)
     else if s.isSession && !safeMethod(req) && !sameOrigin(req) then err(ErrorCode.CrossSiteRequest)
     else if !s.canWrite && !safeMethod(req) && !readOnlyPost(req) then err(ErrorCode.ApiKeyNeedsWrite)
@@ -111,14 +111,32 @@ trait RouteSupport extends RouteHelpers {
 object RouteSupport {
 
   /**
-   * CI のジョブのトークンで使える API（許可リスト）。リポジトリの API（/api/repos/<名前空間>/<名前>/…。
-   * 権限は RepoAccess がジョブのリポジトリだけに絞る）と、パッケージの一覧・詳細だけ。名前空間の管理・リポジトリの作成・
-   * 個人の設定などは、実行した人の権限を借りて使えないようにする。
+   * CI のジョブのトークンで使える API（許可リスト）。読み取りは、リポジトリの API（/api/repos/<名前空間>/<名前>/…。
+   * 権限は RepoAccess がジョブのリポジトリだけに絞る）と、パッケージの一覧・詳細。更新は、ジョブに要るものだけ
+   * （リリースの作成・更新・添付と、コミットの状態）。承認・マージ・設定の変更・名前空間の管理・個人の設定などは、
+   * 実行を始めた人の権限を借りて使えないようにする。
    */
-  def jobAllowed(path: List[String]): Boolean = path match {
-    case "api" :: "repos" :: _ :: _ :: _ => true
-    case "api" :: "packages" :: _ => true
-    case "api" :: "namespaces" :: _ :: "packages" :: _ => true
+  def jobAllowed(method: Method, path: List[String]): Boolean = {
+    val read = method == Method.GET || method == Method.HEAD || method == Method.OPTIONS
+    path match {
+      case "api" :: "repos" :: _ :: _ :: rest => read || jobWrite(method, rest)
+      case "api" :: "packages" :: _ => read
+      case "api" :: "namespaces" :: _ :: "packages" :: _ => read
+      case _ => false
+    }
+  }
+
+  /** ジョブのトークンで許す更新（リポジトリの下のパス）。 */
+  private def jobWrite(method: Method, rest: List[String]): Boolean = (method, rest) match {
+    case (Method.POST, "releases" :: Nil) => true
+    case (Method.PATCH | Method.DELETE, "releases" :: _ :: Nil) => true
+    case (Method.POST, "releases" :: _ :: "assets" :: Nil) => true
+    case (Method.DELETE, "releases" :: _ :: "assets" :: _ :: Nil) => true
+    case (Method.POST, "statuses" :: _ :: Nil) => true
     case _ => false
   }
+
+  /** 要求の Content-Type（type/subtype だけ。引数は除く）。 */
+  def mediaType(req: Request[IO]): Option[String] =
+    req.contentType.map(t => s"${t.mediaType.mainType}/${t.mediaType.subType}")
 }

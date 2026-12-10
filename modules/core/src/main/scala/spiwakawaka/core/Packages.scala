@@ -38,20 +38,26 @@ object PackageAccess {
 
   /**
    * パッケージへの権限。システム管理者は管理、名前空間のメンバーはその権限、社内はログインした人を読み取り、公開はだれでも読み取り。
-   * CI のジョブのトークンは、ジョブのリポジトリと同じ名前空間なら読み取り（書き込みを許したジョブは Write）、ほかは社内・公開を読み取り。
+   * CI のジョブのトークンは、ジョブのリポジトリと同じ名前空間のうち、ジョブのリポジトリに結び付いたもの（pkgRepo）と
+   * まだ無いもの（publish で作り、ジョブのリポジトリに結び付ける）だけに読み取り（書き込みを許したジョブは Write）。
+   * 同じ名前空間のほかのものは、実行を始めた人が名前空間のメンバーなら読み取りだけ。ほかの名前空間は社内・公開を読み取り。
    * visibility が None なら、まだ無いパッケージ（publish で作れるかを決める）。
    */
   def role(s: Option[AuthSession],
            visibility: Option[Visibility],
            nsMembers: List[Member],
-           sameNamespaceJob: Boolean): Option[Role] = {
+           sameNamespaceJob: Boolean,
+           pkgRepo: Option[UUID] = None): Option[Role] = {
     val open = List(
       Option.when(s.isDefined && visibility.exists(_ != Visibility.Private))(Role.Read),
       Option.when(visibility.contains(Visibility.Public))(Role.Read)
     ).flatten
-    s.map(_.via) match {
-      case Some(AuthVia.Job(_, _, w)) =>
-        (Option.when(sameNamespaceJob)(if w then Role.Write else Role.Read).toList ++ open).maxOption
+    s.map(a => a -> a.via) match {
+      case Some((a, AuthVia.Job(_, jobRepo, w))) =>
+        val own = sameNamespaceJob && (visibility.isEmpty || pkgRepo.contains(jobRepo))
+        val byActor = sameNamespaceJob && nsMembers.exists(m => m.namespace && Access.matches(a, m))
+        (Option.when(own)(if w then Role.Write else Role.Read).toList ++
+          Option.when(byActor)(Role.Read).toList ++ open).maxOption
       case _ =>
         (s.flatMap(a => Access.namespaceRole(a, nsMembers)).toList ++ open).maxOption
     }

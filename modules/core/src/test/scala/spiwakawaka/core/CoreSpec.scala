@@ -82,12 +82,58 @@ class CoreSpec extends munit.FunSuite {
     assertEquals(PackageAccess.role(Some(u), Some(Visibility.Internal), Nil, false), Some(Role.Read))
     assertEquals(PackageAccess.role(None, Some(Visibility.Internal), Nil, false), None)
     assertEquals(PackageAccess.role(None, Some(Visibility.Public), Nil, false), Some(Role.Read))
-    val job = u.copy(via = AuthVia.Job(UUID.randomUUID(), UUID.randomUUID(), write = true))
-    assertEquals(PackageAccess.role(Some(job), Some(Visibility.Private), List(writer), true), Some(Role.Write))
+    val jobRepo = UUID.randomUUID()
+    val job = u.copy(via = AuthVia.Job(UUID.randomUUID(), jobRepo, write = true))
+    val prJob = u.copy(via = AuthVia.Job(UUID.randomUUID(), jobRepo, write = false))
+    assertEquals(
+      PackageAccess.role(Some(job), Some(Visibility.Private), Nil, true, Some(jobRepo)),
+      Some(Role.Write),
+      "ジョブのリポジトリに結び付いたもの"
+    )
+    assertEquals(PackageAccess.role(Some(job), None, Nil, true), Some(Role.Write), "まだ無いもの（作って結び付ける）")
+    assertEquals(PackageAccess.role(Some(prJob), Some(Visibility.Private), Nil, true, Some(jobRepo)), Some(Role.Read))
+    // 同じ名前空間でも、ほかのリポジトリのもの・結び付いていないものは publish できない
+    assertEquals(
+      PackageAccess.role(Some(job), Some(Visibility.Private), Nil, true, Some(UUID.randomUUID())),
+      None,
+      "リポジトリ 1 つにだけ書ける人が、CI を通して名前空間のほかのパッケージを読めない"
+    )
+    assertEquals(PackageAccess.role(Some(job), Some(Visibility.Private), Nil, true, None), None)
+    assertEquals(
+      PackageAccess.role(Some(job), Some(Visibility.Private), List(writer), true, None),
+      Some(Role.Read),
+      "実行を始めた人が名前空間のメンバーなら、読み取りだけ"
+    )
     assertEquals(PackageAccess.role(Some(job), Some(Visibility.Private), List(writer), false), None, "ほかの名前空間")
     assertEquals(PackageAccess.role(Some(job), Some(Visibility.Internal), Nil, false), Some(Role.Read))
     assertEquals(Access.namespaceRole(job, List(writer)), None, "ジョブは名前空間の権限を持たない")
     assertEquals(Access.namespaceRole(u, List(writer)), Some(Role.Write))
+  }
+
+  test("read のトークンは、メンバーとしての権限も読み取りまで") {
+    val u = session()
+    val admin = Member(UUID.randomUUID(), namespace = false, Some(u.userId), None, Role.Admin)
+    val priv = repo(Visibility.Private)
+    def withScopes(ss: Scope*) = u.copy(via = AuthVia.ApiKey(UUID.randomUUID(), ss.toSet))
+    assertEquals(Access.role(Some(withScopes(Scope.Read)), priv, List(admin)), Some(Role.Read))
+    assertEquals(Access.role(Some(withScopes(Scope.Read, Scope.Write)), priv, List(admin)), Some(Role.Admin))
+    assertEquals(Access.role(Some(u), priv, List(admin)), Some(Role.Admin))
+    val nsAdmin = admin.copy(namespace = true)
+    assertEquals(Access.namespaceRole(withScopes(Scope.Read), List(nsAdmin)), Some(Role.Read))
+  }
+
+  test("PR 必須の保護ブランチの名前で、新しいブランチを作れるか") {
+    def rule(p: String) = ProtectedBranch(UUID.randomUUID(), p, true, false, false, 0, Nil, false)
+    val ps = List(rule("main"), rule("release/*"))
+    val existing = List("main", "feature/x")
+    def can(b: String, admin: Boolean = false, from: Set[String] = Set.empty, ex: List[String] = existing) =
+      Protection.createAllowed(ps, b, admin, ex, from.contains)
+    assert(can("feature/y"), "保護していない名前")
+    assert(!can("release/1"), "保護ブランチから辿れないコミット")
+    assert(!can("release/1", from = Set("feature/x")), "保護していないブランチにだけあるコミット")
+    assert(can("release/1", from = Set("main")), "保護ブランチにあるコミットから")
+    assert(can("release/1", admin = true), "リポジトリの管理者")
+    assert(can("main", ex = Nil), "空のリポジトリへの最初の push")
   }
 
   test("変更の提案（```suggestion）を本文と分ける") {

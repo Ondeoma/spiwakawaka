@@ -28,7 +28,7 @@ final class AutoMerge(pulls: PullStore,
   /** 有効にする。もうマージできるなら、すぐにマージする。 */
   def enable(c: RepoCtx, s: AuthSession, p: PullRow, req: MergeReq): Res[Unit] =
     // 実際のマージは有効にした人の権限で行うので、権限の狭いジョブのトークンからは受けない
-    if s.isJob then IO.pure(Left(AppError(ErrorCode.AutoMergeByJob)))
+    if s.isJob then IO.pure(Left(AppError(ErrorCode.PullActionByJob)))
     else if !Methods.contains(req.method) then IO.pure(Left(AppError(ErrorCode.MergeMethodInvalid)))
     else if p.state != "open" then IO.pure(Left(AppError(ErrorCode.PullNotOpen)))
     else

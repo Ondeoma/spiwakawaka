@@ -99,18 +99,23 @@ final class NpmRoutes(protected val svc: PackageService,
 
   /**
    * publish の本文（JSON）の上限。tarball は base64 で JSON に入り、読むときに何度か写すので、ファイルの上限とは別に
-   * npm の tarball は 256 MB までにする（メモリを使い切らないように）。base64 の分 4/3 に少し足す。
+   * npm の tarball は 64 MB までにする（JSON の木・base64 の文字列・復号したバイト列を同時に持つので、メモリを使い切らないように）。
+   * base64 の分 4/3 に少し足す。同時に受ける publish の数もノードごとに抑える（超えたら 429）。
    */
-  private val PublishMax = math.min(cfg.maxPackageBytes, 256L * 1024 * 1024) / 3 * 4 + 1024 * 1024
+  private val PublishMax = math.min(cfg.maxPackageBytes, 64L * 1024 * 1024) / 3 * 4 + 1024 * 1024
+
+  private val publishing = new Gate(2)
 
   private def publish(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
     writer(req, ns, name)(c =>
-      bodyLimited[Json](req, PublishMax)(doc =>
-        parsePublish(doc, name) match {
-          case Left(msg) => err(ErrorCode.NpmPublishInvalid, msg)
-          case Right(None) => err(ErrorCode.NpmUnsupported)
-          case Right(Some(pub)) => store(c, name, pub, doc)
-        }
+      publishing(err(ErrorCode.ServerBusy))(
+        bodyLimited[Json](req, PublishMax)(doc =>
+          parsePublish(doc, name) match {
+            case Left(msg) => err(ErrorCode.NpmPublishInvalid, msg)
+            case Right(None) => err(ErrorCode.NpmUnsupported)
+            case Right(Some(pub)) => store(c, name, pub, doc)
+          }
+        )
       )
     )
 

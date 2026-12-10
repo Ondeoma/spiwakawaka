@@ -12,6 +12,9 @@ import scala.concurrent.duration.*
  * API の設定。publicUrl は画面の URL、gitUrl は clone の URL の先頭（ふつうは publicUrl と同じ）。
  * creatorGroups は名前空間を作れるグループ（空ならログインした人は全員が作れる）。
  * skeaUrl・taskKeyPrefixes はタスクキーのリンク（skea）。
+ * groupMaxAge は、トークン・ジョブで権限の判断に使うグループの所属の有効な長さ（最後のログインからの日数）。
+ * tokenDefaultDays・tokenMaxDays はアクセストークンの期限の既定と上限。
+ * maxHeavyReads はリポジトリの中の検索・blame・比較を、ノードごとに同時に動かす数。
  */
 final case class ApiConfig(adminGroups: Set[String],
                            cookieSecure: Boolean,
@@ -31,7 +34,15 @@ final case class ApiConfig(adminGroups: Set[String],
                            lfsQuotaBytes: Long = 10L * 1024 * 1024 * 1024,
                            maxEditBytes: Long = 1024L * 1024,
                            cronZone: java.time.ZoneId = java.time.ZoneId.of("Asia/Tokyo"),
-                           oauthClients: List[OAuthClient] = Nil) {
+                           oauthClients: List[OAuthClient] = Nil,
+                           groupMaxAge: Option[FiniteDuration] = Some(30.days),
+                           tokenDefaultDays: Int = 90,
+                           tokenMaxDays: Int = 365,
+                           maxHeavyReads: Int = 16) {
+
+  /** トークン・ジョブで使うグループの所属は、この時刻より後にログインして合わせたものだけ（groupMaxAge が無ければ制限なし）。 */
+  def groupsSince(now: java.time.Instant): Option[java.time.Instant] =
+    groupMaxAge.map(a => now.minusSeconds(a.toSeconds))
 
   def base: String = publicUrl.stripSuffix("/")
   def gitBase: String = (if gitUrl.isEmpty then publicUrl else gitUrl).stripSuffix("/")

@@ -172,13 +172,10 @@ final class SearchService(store: SearchStore,
 
   // ---------------------------------------------------------------- 検索
 
-  private val running = Ref.unsafe[IO, Int](0)
+  private val gate = new Gate(cfg.maxConcurrent)
 
   /** 同時に動かす検索の数を抑える（超えたら SearchBusy）。 */
-  private def limited[A](f: => Res[A]): Res[A] =
-    running.modify(n => if n >= cfg.maxConcurrent then (n, false) else (n + 1, true)).flatMap(ok =>
-      if ok then f.guarantee(running.update(_ - 1)) else IO.pure(Left(AppError(ErrorCode.SearchBusy)))
-    )
+  private def limited[A](f: => Res[A]): Res[A] = gate(IO.pure(Left(AppError(ErrorCode.SearchBusy))))(f)
 
   /** 見る人が読めるリポジトリと絞り込みから、検索の範囲を決める（権限は一覧の画面と同じ Access.role）。 */
   def scope(s: Option[AuthSession], f: SearchFilters): Res[SearchScope] =
@@ -189,9 +186,11 @@ final class SearchService(store: SearchStore,
           visible <- repos.visible(s, None, f.namespace, 100_000)
           wanted =
             visible.filter(r => f.repos.isEmpty || f.repos.exists(_.stripSuffix(".git").equalsIgnoreCase(r.fullName)))
-          members <- repos.membersFor(wanted)
+          // 見えるかは repos.visible の SQL（Access.role と同じ規則）で絞れている。ジョブのトークンだけは、ジョブのリポジトリに絞り直す
+          job = s.exists(_.isJob)
+          members <- if job then repos.membersFor(wanted) else IO.pure(Map.empty[java.util.UUID, List[Member]])
         } yield Right(SearchScope(
-          wanted.filter(r => Access.role(s, r, members.getOrElse(r.id, Nil)).isDefined).map(_.id),
+          wanted.filter(r => !job || Access.role(s, r, members.getOrElse(r.id, Nil)).isDefined).map(_.id),
           f.branch,
           pathRe,
           f.lang.map(_.toLowerCase)

@@ -100,6 +100,9 @@ final class Wiring(xa: Transactor[IO],
       new HomeRoutes(repos, pulls, repoSvc, pullSvc, sessions).routes <+>
       new NotificationRoutes(notificationStore, sessions).routes <+>
       new RepoRoutes(repos, repoSvc, audit, git, mirrors, lfsStore, cfg.lfsQuotaBytes, access, sessions).routes <+>
+      new NamespaceRoutes(repos, repoSvc, audit, access, sessions).routes <+>
+      new MemberRoutes(repos, repoSvc, audit, access, sessions).routes <+>
+      new ProtectionRoutes(repos, audit, access, sessions).routes <+>
       new MirrorRoutes(mirrorStore, mirrors, audit, access, sessions).routes <+>
       new DepsRoutes(deps, access, sessions).routes <+>
       new CodeRoutes(repos, users, ciStore, git, push, lfsStore, blobs, cfg, access, sessions).routes <+>

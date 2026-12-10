@@ -397,9 +397,37 @@ class PackageSpec extends DbSuite {
     }
   }
 
-  test("CI のジョブのトークンで使える API は、そのリポジトリとパッケージだけ") {
-    def ok(p: String) = RouteSupport.jobAllowed(p.split('/').toList.filter(_.nonEmpty))
-    assert(ok("/api/repos/team/app/releases") && ok("/api/packages") && ok("/api/namespaces/team/packages"))
-    assert(!ok("/api/repos") && !ok("/api/namespaces/team/members") && !ok("/api/namespaces") && !ok("/api/user/keys"))
+  test("CI のジョブのトークンで使える API は、そのリポジトリの読み取り・リリース・コミットの状態・パッケージだけ") {
+    def ok(m: Method, p: String) = RouteSupport.jobAllowed(m, p.split('/').toList.filter(_.nonEmpty))
+    val get = ok(Method.GET, _)
+    assert(get("/api/repos/team/app/releases") && get("/api/packages") && get("/api/namespaces/team/packages"))
+    assert(get("/api/repos/team/app/pulls/1") && get("/api/repos/team/app"))
+    assert(!get("/api/repos") && !get("/api/namespaces/team/members") && !get("/api/namespaces") && !get("/api/tokens"))
+    // 更新はジョブに要るものだけ
+    assert(ok(Method.POST, "/api/repos/team/app/releases"))
+    assert(ok(Method.PATCH, "/api/repos/team/app/releases/1"))
+    assert(ok(Method.POST, "/api/repos/team/app/releases/1/assets"))
+    assert(ok(Method.DELETE, "/api/repos/team/app/releases/1/assets/2"))
+    assert(ok(Method.POST, "/api/repos/team/app/statuses/abc"))
+    // 承認・マージ・設定の変更はできない
+    List(
+      Method.POST -> "/api/repos/team/app/pulls/1/reviews",
+      Method.POST -> "/api/repos/team/app/pulls/1/merge",
+      Method.PUT -> "/api/repos/team/app/pulls/1/auto-merge",
+      Method.POST -> "/api/repos/team/app/pulls/1/comments/x/apply",
+      Method.PATCH -> "/api/repos/team/app/pulls/1",
+      Method.POST -> "/api/repos/team/app/pulls",
+      Method.PATCH -> "/api/repos/team/app",
+      Method.DELETE -> "/api/repos/team/app",
+      Method.POST -> "/api/repos/team/app/members",
+      Method.POST -> "/api/repos/team/app/protections",
+      Method.PUT -> "/api/repos/team/app/secrets",
+      Method.POST -> "/api/repos/team/app/hooks",
+      Method.POST -> "/api/repos/team/app/runs/1/rerun",
+      Method.POST -> "/api/repos/team/app/branches",
+      Method.PUT -> "/api/repos/team/app/files",
+      Method.DELETE -> "/api/namespaces/team/packages/maven/x",
+      Method.PATCH -> "/api/namespaces/team/packages/maven/x"
+    ).foreach((m, p) => assert(!ok(m, p), s"$m $p"))
   }
 }

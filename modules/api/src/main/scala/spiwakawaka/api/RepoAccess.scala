@@ -16,12 +16,21 @@ final case class RepoCtx(s: Option[AuthSession], repo: Repo, role: Role, members
 /** リポジトリを名前で引き、見ている人の権限を決める。 */
 final class RepoAccess(repos: RepoStore) {
 
+  /** 名前空間の管理者（またはシステム管理者）なら、その名前空間。 */
+  def namespaceAdmin(ns: String, s: AuthSession): IO[Either[AppError, Namespace]] =
+    repos.namespace(ns).flatMap {
+      case None => IO.pure(Left(AppError(ErrorCode.NamespaceNotFound)))
+      case Some(n) =>
+        repos.namespaceMembers(n.id).map(ms =>
+          Either.cond(Access.namespaceRole(s, ms).contains(Role.Admin), n, AppError(ErrorCode.NamespaceAdminRequired))
+        )
+    }
+
   /** 見えないリポジトリは「無い」と同じにする（非公開のリポジトリがあることを知らせない）。 */
   def resolve(ns: String, name: String, s: Option[AuthSession]): IO[Option[RepoCtx]] =
-    repos.repo(ns, name.stripSuffix(".git")).flatMap {
-      case None => IO.pure(None)
-      case Some(r) => ofRepo(r, s)
-    }
+    repos.repoWithMembers(ns, name.stripSuffix(".git")).map(_.flatMap((r, ms) =>
+      Access.role(s, r, ms).map(RepoCtx(s, r, _, ms))
+    ))
 
   def ofRepo(r: Repo, s: Option[AuthSession]): IO[Option[RepoCtx]] =
     repos.members(r).map(ms => Access.role(s, r, ms).map(RepoCtx(s, r, _, ms)))
@@ -52,4 +61,14 @@ trait RepoRouteSupport extends RouteSupport {
   protected def inRepo(req: Request[IO], ns: String, name: String, min: Role = Role.Read)(
     f: RepoCtx => IO[Response[IO]]): IO[Response[IO]] =
     viewer(req)(s => access.need(ns, name, s, min).flatMap(_.fold(fail, f)))
+
+  /** ログインした人だけ（公開のリポジトリでも、ログインしていなければ 401）。 */
+  protected def inRepoAuthed(req: Request[IO], ns: String, name: String, min: Role = Role.Read)(
+    f: RepoCtx => IO[Response[IO]]): IO[Response[IO]] =
+    authed(req)(s => access.need(ns, name, Some(s), min).flatMap(_.fold(fail, f)))
+
+  /** 名前空間の管理者（またはシステム管理者）だけ。 */
+  protected def inNamespaceAdmin(req: Request[IO], ns: String)(
+    f: (AuthSession, Namespace) => IO[Response[IO]]): IO[Response[IO]] =
+    authed(req)(s => access.namespaceAdmin(ns, s).flatMap(_.fold(fail, n => f(s, n))))
 }

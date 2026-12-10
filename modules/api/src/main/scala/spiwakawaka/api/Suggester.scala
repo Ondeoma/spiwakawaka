@@ -15,7 +15,8 @@ final class Suggester(pulls: PullStore, repos: RepoStore, git: Git, push: PushSe
 
   /** seen は、適用する人が見たときのコメントの更新時刻（その後に書き換えられていたら断る）。 */
   def apply(c: RepoCtx, s: AuthSession, p: PullRow, commentId: UUID, seen: java.time.Instant): Res[String] =
-    if p.state != "open" then IO.pure(Left(AppError(ErrorCode.PullNotOpen)))
+    if s.isJob then IO.pure(Left(AppError(ErrorCode.PullActionByJob)))
+    else if p.state != "open" then IO.pure(Left(AppError(ErrorCode.PullNotOpen)))
     else
       pulls.comment(p.id, commentId).flatMap {
         case Some(x) if x.updatedAt != seen => IO.pure(Left(AppError(ErrorCode.SuggestionChanged)))

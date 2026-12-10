@@ -6,7 +6,6 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.headers.{`Content-Length`, `Content-Type`}
-import fs2.io.file.Files
 import sbirds.storage.BlobStore
 import sbirds.auth.{Crypto, IdpDirectory}
 import spiwakawaka.auth.ApiKeys
@@ -49,7 +48,7 @@ final class UserRoutes(users: UserStore,
 
   private def putMeAvatar(req: Request[IO]): IO[Response[IO]] =
     sessionOnly(req) { s =>
-      val ct = req.contentType.map(c => s"${c.mediaType.mainType}/${c.mediaType.subType}").getOrElse("")
+      val ct = RouteSupport.mediaType(req).getOrElse("")
       if !avatarTypes(ct) then err(ErrorCode.AvatarFormatUnsupported) else storeAvatar(s, blobs, ct, req.body)
     }
 
@@ -87,7 +86,9 @@ final class UserRoutes(users: UserStore,
         else if r.scope == ApiScope.Admin && !s.isAdmin then err(ErrorCode.ApiKeyAdminScopeAdminOnly)
         else {
           val (key, prefix) = ApiKeys.generate()
-          val exp = r.expiresInDays.filter(_ > 0).map(d => Instant.now().plusSeconds(d.min(3650).toLong * 86400))
+          // 期限は必ず付ける（省いたら既定の日数、上限を超えたら上限まで）。無期限のトークンを残さない
+          val days = r.expiresInDays.filter(_ > 0).getOrElse(cfg.tokenDefaultDays).min(cfg.tokenMaxDays)
+          val exp = Some(Instant.now().plusSeconds(days.toLong * 86400))
           users.createKey(s.userId, name, prefix, Crypto.sha256(key), ApiScope.expand(r.scope), exp).flatMap { info =>
             activity.audit(
               Some(s.userId),
@@ -149,18 +150,16 @@ final class UserRoutes(users: UserStore,
 
   /** 本文（画像）を一時ファイルに受け取って S3 に置く。 */
   private def storeAvatar(s: AuthSession, store: BlobStore, ct: String, body: fs2.Stream[IO, Byte]): IO[Response[IO]] =
-    Files[IO].tempFile.use { tmp =>
-      body.take(avatarMaxBytes + 1).through(Files[IO].writeAll(tmp)).compile.drain *> Files[IO].size(tmp).flatMap {
-        size =>
-          if size > avatarMaxBytes then err(ErrorCode.AvatarTooLarge, s"画像が大きすぎます（上限 ${Bytes.format(avatarMaxBytes)}）")
-          else if size == 0 then err(ErrorCode.AvatarEmpty)
-          else {
-            val key = s"avatars/${s.userId}/${UUID.randomUUID()}"
-            store.put(key, tmp, ct) *> replaceAvatar(s.userId, Some(key)) *>
-              users.find(s.userId).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
-          }
+    TempUpload.receive(body, avatarMaxBytes) { (tmp, size, _) =>
+      if size == 0 then err(ErrorCode.AvatarEmpty)
+      else {
+        val key = s"avatars/${s.userId}/${UUID.randomUUID()}"
+        store.put(key, tmp, ct) *> replaceAvatar(s.userId, Some(key)) *>
+          users.find(s.userId).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
       }
-    }
+    }.flatMap(
+      _.fold(_ => err(ErrorCode.AvatarTooLarge, s"画像が大きすぎます（上限 ${Bytes.format(avatarMaxBytes)}）"), IO.pure)
+    )
 
   private def me(s: AuthSession): IO[MeDto] = IO.pure(
     MeDto(

@@ -65,13 +65,17 @@ final class CodeRoutes(repos: RepoStore,
   // ---------------------------------------------------------------- 検索
 
   /** 中身の全文検索（?q= は 2〜200 文字。path でディレクトリを絞る）。 */
+  /** リポジトリの中の検索・blame・比較（読み取りが重い）を、ノードごとに同時に動かす数を抑える（超えたら 429）。 */
+  private val heavy = new Gate(cfg.maxHeavyReads)
+  private def heavyRead(f: => IO[Response[IO]]): IO[Response[IO]] = heavy(err(ErrorCode.ServerBusy))(f)
+
   private def getSearch(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name) { c =>
+    heavyRead(inRepo(req, ns, name) { c =>
       param(req, "q").map(_.trim).filter(q => q.length >= 2 && q.length <= 200) match {
         case None => err(ErrorCode.RequestBodyInvalid, "q は 2〜200 文字で指定してください")
         case Some(q) => atRef(req, c)((r, id) => Some(GitSearch.search(r, id, q, path(req))))
       }
-    }
+    })
 
   /** ファイルのパスの一覧（ファイル名で絞り込む画面用）。 */
   private def getPaths(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
@@ -127,12 +131,15 @@ final class CodeRoutes(repos: RepoStore,
     )
 
   private def postBranch(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Write)(c => body[CreateRefReq](req)(r => createRef(c, r, tag = false)))
+    inRepo(req, ns, name, Role.Write)(c =>
+      body[CreateRefReq](req)(r => repos.protections(c.repo.id).flatMap(ps => createRef(c, r, tag = false, ps)))
+    )
 
   private def postTag(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Write)(c => body[CreateRefReq](req)(r => createRef(c, r, tag = true)))
+    inRepo(req, ns, name, Role.Write)(c => body[CreateRefReq](req)(r => createRef(c, r, tag = true, Nil)))
 
-  private def createRef(c: RepoCtx, r: CreateRefReq, tag: Boolean): IO[Response[IO]] = {
+  /** ブランチ・タグを作る。ブランチは push と同じく保護ブランチの規則を見る（ps）。 */
+  private def createRef(c: RepoCtx, r: CreateRefReq, tag: Boolean, ps: List[ProtectedBranch]): IO[Response[IO]] = {
     val n = r.name.trim
     if !Names.validRefName(n) then err(ErrorCode.RefNameInvalid)
     else
@@ -140,6 +147,7 @@ final class CodeRoutes(repos: RepoStore,
         GitRead.resolveCommit(repo, r.from).toRight(ErrorCode.RevisionNotFound).flatMap { from =>
           val full = (if tag then Constants.R_TAGS else Constants.R_HEADS) + n
           if repo.exactRef(full) != null then Left(ErrorCode.RefExists)
+          else if !tag && !GitHttpRoutes.canCreate(repo, ps, n, c.isAdmin, from) then Left(ErrorCode.BranchProtected)
           else {
             val res =
               if tag then GitWrite.createTag(repo, n, from, r.message, Idents.of(c.s))
@@ -208,7 +216,7 @@ final class CodeRoutes(repos: RepoStore,
     )
 
   private def getBlame(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name)(c => atRef(req, c)((r, id) => GitRead.blame(r, id, path(req))))
+    heavyRead(inRepo(req, ns, name)(c => atRef(req, c)((r, id) => GitRead.blame(r, id, path(req)))))
 
   /**
    * ファイルの中身そのもの（ダウンロード。画面の中で開かれないよう、決まった種類のほかは octet-stream で返す）。
@@ -289,7 +297,7 @@ final class CodeRoutes(repos: RepoStore,
 
   /** base と head の比較（プルリクエストを作る前の確認。差分はマージベースから head まで）。 */
   private def getCompare(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name)(c =>
+    heavyRead(inRepo(req, ns, name)(c =>
       (param(req, "base"), param(req, "head")) match {
         case (Some(b), Some(h)) =>
           git.withRepo(c.repo.id) { r =>
@@ -302,7 +310,7 @@ final class CodeRoutes(repos: RepoStore,
           ))
         case _ => err(ErrorCode.RevisionNotFound)
       }
-    )
+    ))
 
   // ---------------------------------------------------------------- 編集
 

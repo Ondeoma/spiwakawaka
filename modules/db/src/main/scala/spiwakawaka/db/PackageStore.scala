@@ -129,11 +129,17 @@ final class PackageStore(xa: Transactor[IO]) extends TxStore(xa) {
     case None => fr"p.visibility = 'public'"
     case Some(a) if a.isAdmin => fr"true"
     case Some(a) if a.isJob =>
-      fr"(p.visibility <> 'private' or p.namespace_id = $jobNs)"
-    case Some(a) =>
-      val groups = a.groupNames.toArray
-      fr"""(p.visibility <> 'private' or exists (select 1 from member m where m.namespace_id = p.namespace_id
-             and (m.user_id = ${a.userId} or m.group_name = any($groups))))"""
+      // ジョブのリポジトリに結び付いたもの、または実行を始めた人が名前空間のメンバー（どちらも同じ名前空間だけ）
+      fr"(p.visibility <> 'private' or (p.namespace_id = $jobNs and (p.repo_id = ${a.repoLimit} or" ++ isMember(a) ++
+        fr")))"
+    case Some(a) => fr"(p.visibility <> 'private' or" ++ isMember(a) ++ fr")"
+  }
+
+  /** 名前空間のメンバーか（本人かグループ）。 */
+  private def isMember(a: AuthSession): Fragment = {
+    val groups = a.groupNames.toArray
+    fr"""exists (select 1 from member m where m.namespace_id = p.namespace_id
+           and (m.user_id = ${a.userId} or m.group_name = any($groups)))"""
   }
 
   /** 無ければ作る（非公開）。repo は、まだ結び付いていなければ結び付けるリポジトリ。 */

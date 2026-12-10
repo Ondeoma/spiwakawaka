@@ -113,7 +113,10 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `SKEA_URL` / `TASK_KEY_PREFIXES` | タスクキーのリンク先の skea と、拾う接頭辞（カンマ区切り。未設定ならすべて） |
 | `WEBHOOK_ALLOW` / `WEBHOOK_ALLOW_PRIVATE` | Webhook の送り先に許す内部のホスト・CIDR（カンマ区切り）／内部のネットワーク全体を許す（既定では SSRF を防ぐため断る） |
 | `OAUTH_CLIENTS` | spiwakawaka を使う兄弟のサービス（skea など）。`[{"id":"skea","secret":"…","redirectUri":"https://…/callback","name":"skea","scopes":["read"]}]` |
-| `RATE_LIMIT_AUTH` / `RATE_LIMIT_PUBLIC` / `TRUSTED_PROXIES` | IP ごとの回数の上限と、`X-Forwarded-For` を信じるリバースプロキシ（sbirds-lib 共通） |
+| `RATE_LIMIT_AUTH` / `RATE_LIMIT_PUBLIC` / `TRUSTED_PROXIES` | IP ごとの回数の上限と、`X-Forwarded-For` を信じるリバースプロキシ（sbirds-lib 共通。ログインしていない人のリポジトリの API と Git の取得も `RATE_LIMIT_PUBLIC` で数える） |
+| `GROUP_MAX_AGE_DAYS` | トークン・CI のジョブで、グループによる権限を使う期間（最後のログインからの日数。既定 30。0 なら無制限） |
+| `TOKEN_DEFAULT_DAYS` / `TOKEN_MAX_DAYS` | アクセストークンの期限の既定と上限（既定 90 日・365 日。無期限のトークンは作れない） |
+| `CODE_MAX_CONCURRENT` | リポジトリの中の検索・blame・比較を、ノードごとに同時に動かす数（既定 16。超えたら 429） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | skorimako へのログ・メトリクス・トレース（未設定なら送らない） |
 | `SKORIMAKO_RUM_TOKEN` / `SKORIMAKO_RUM_URL` | 画面のブラウザの観測（skorimako の RUM） |
 | `NODE_ID` | ノード名（ログ・定期処理のリース） |
@@ -170,7 +173,10 @@ jobs:
 `SPW_PACKAGES_URL`（この名前空間のパッケージの起点。Maven は末尾に `/maven`）・
 `SPW_TOKEN`（このリポジトリだけに使え、ジョブが終わると無効になるトークン。ログでは伏せる）が渡ります。
 `SPW_TOKEN` は push・タグ・手動のジョブでは書き込み、プルリクエストのジョブでは読み取りだけです。
-パッケージは、同じ名前空間のものを読め、書き込みのジョブなら publish もできます（publish したパッケージはそのリポジトリに結び付く）。
+使えるのは、このリポジトリの clone と読み取りの API、リリース（作成・更新・添付）、コミットの状態の API と、パッケージだけです
+（push・承認・マージ・設定の変更はできません）。
+パッケージは、このリポジトリに結び付いたもの（publish したパッケージはそのリポジトリに結び付く）と、まだ無いものを読め、書き込みのジョブなら publish もできます。
+同じ名前空間のほかのパッケージは、実行を始めた人が名前空間のメンバーなら読み取りだけできます。プルリクエストのジョブにはシークレットを渡しません。
 
 ## パッケージ
 
@@ -199,7 +205,8 @@ podman push git.example.com/sbirds/app:1.0.0
 
 - 版の形のタグ（`1.0.0`・`v2` など）は、別のイメージに付け替えられません。`latest`・`main` や `SNAPSHOT` を含むタグは付け替えられます。
 - 残す数はタグを数えます。タグの無くなったイメージ（マニフェスト）は 1 日後に消えます。
-- ワークフローの `image` にこのサーバーのイメージを書くと、ランナーがジョブのトークンで取得します（同じ名前空間の非公開のイメージも使えます）。
+- ワークフローの `image` にこのサーバーのイメージを書くと、ランナーがジョブのトークンで取得します（非公開のイメージは、このリポジトリに結び付いたものか、
+  実行を始めた人が名前空間のメンバーなら使えます）。
 
 npm のレジストリは `https://<ホスト>/api/packages/<名前空間>/npm/` です。スコープごとに `.npmrc` に書きます。
 

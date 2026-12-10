@@ -11,15 +11,25 @@ import spiwakawaka.shared.*
 import java.time.Instant
 import java.util.UUID
 
-/** ランナーが実行中のジョブ（キャッシュ・成果物の受け渡しの相手）。 */
-final case class RunningJob(jobId: UUID, runId: UUID, repoId: UUID, ref: String, defaultBranch: String)
+/** ランナーが実行中のジョブ（キャッシュ・成果物の受け渡しの相手）。event は実行のきっかけ（tag ならタグ、ほかはブランチ）。 */
+final case class RunningJob(jobId: UUID, runId: UUID, repoId: UUID, ref: String, defaultBranch: String, event: String) {
+
+  /**
+   * キャッシュを置く範囲（refs/heads/… か refs/tags/… の完全な名前）。ブランチとタグを分けるので、既定のブランチと同じ名前の
+   * タグからは、既定のブランチの範囲に置けない。
+   */
+  def cacheScope: String = (if event == "tag" then "refs/tags/" else "refs/heads/") + ref
+
+  /** キャッシュを戻す範囲（自分の範囲、次に既定のブランチ）。 */
+  def restoreScopes: List[String] = List(cacheScope, "refs/heads/" + defaultBranch).distinct
+}
 
 /** CI のキャッシュと成果物の目録。中身はストレージ（s3Key）。 */
 final class CiFileStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   /** そのランナーが実行中のジョブ。 */
   def runningJob(jobId: UUID, runnerId: UUID): IO[Option[RunningJob]] = tx(
-    sql"""select j.id, r.id, r.repo_id, r.ref, p.default_branch
+    sql"""select j.id, r.id, r.repo_id, r.ref, p.default_branch, r.event
           from ci_job j join ci_run r on r.id = j.run_id join repo p on p.id = r.repo_id
           where j.id = $jobId and j.runner_id = $runnerId and j.state = 'running'""".query[RunningJob].option
   )
@@ -27,7 +37,7 @@ final class CiFileStore(xa: Transactor[IO]) extends TxStore(xa) {
   // ---------------------------------------------------------------- キャッシュ
 
   /**
-   * 戻すキャッシュ。refs（自分のブランチ、次に既定のブランチ）の順に、鍵が同じもの、無ければ base で始まる新しいもの。
+   * 戻すキャッシュ。refs（自分の範囲、次に既定のブランチ。refs/heads/… の完全な名前）の順に、鍵が同じもの、無ければ base で始まる新しいもの。
    * 使った時刻を更新する。
    */
   def findCache(repoId: UUID, refs: List[String], key: String, base: String): IO[Option[(String, String)]] = tx {
@@ -48,14 +58,16 @@ final class CiFileStore(xa: Transactor[IO]) extends TxStore(xa) {
     ].unique
   )
 
-  /** 保存する（同じブランチ・同じ鍵がもうあれば false。中身は捨てる）。 */
+  /** 保存する（同じ範囲・同じ鍵がもうあれば false。中身は捨てる）。ref は refs/heads/… か refs/tags/… の完全な名前。 */
   def addCache(repoId: UUID, ref: String, key: String, s3Key: String, size: Long): IO[Boolean] = tx(
     sql"""insert into ci_cache (id, repo_id, ref, key, s3_key, size) values (${UUID.randomUUID()}, $repoId, $ref, $key, $s3Key, $size)
           on conflict (repo_id, ref, key) do nothing""".update.run.map(_ > 0)
   )
 
+  /** 一覧（範囲は refs/heads/・refs/tags/ を外して見せる）。 */
   def caches(repoId: UUID): IO[List[CacheDto]] = tx(
-    sql"""select id, ref, key, size, created_at, last_used_at from ci_cache where repo_id = $repoId
+    sql"""select id, regexp_replace(ref, '^refs/(heads|tags)/', ''), key, size, created_at, last_used_at
+          from ci_cache where repo_id = $repoId
           order by last_used_at desc""".query[CacheDto].to[List]
   )
 

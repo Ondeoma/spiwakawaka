@@ -354,7 +354,7 @@ final class CiStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- コミットの状態
 
-  /** 状態を付ける。scope は、どの定義で確かめたか（'' は確かめていない。V7 を参照）。 */
+  /** 状態を付ける。scope は、どの定義で確かめたか（'' は確かめていない。V1__schema.sql の commit_status の説明を参照）。 */
   def setStatus(repoId: UUID,
                 sha: String,
                 scope: String,

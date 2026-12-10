@@ -65,6 +65,9 @@ def rules(p: ProtectedBranchDto): String = List(
 ).flatten.mkString(" ・ ")
 
 def editing(s: State) = s.editing.mapC(_.isDefined)
+
+// プルリクエスト必須と削除の許可を両方付けると、消してから作り直して中身を差し替えられる（作り直しは管理者か、保護ブランチにあるコミットからだけ）
+def deleteRisk(s: State) = computed(s.requirePr.v && s.allowDelete.v)
 </script>
 
 <template>
@@ -80,6 +83,7 @@ def editing(s: State) = s.editing.mapC(_.isDefined)
     <p class="small muted">変わったファイルごとに、このブランチの <code>.spiwakawaka/CODEOWNERS</code> に書いた持ち主（<code>@ログイン名</code>・<code>@グループ名</code>・メール）のうち誰かの承認が要ります。</p>
     <label class="check"><input type="checkbox" v-model="s.allowForce"> 強制 push を許す</label>
     <label class="check"><input type="checkbox" v-model="s.allowDelete"> ブランチの削除を許す</label>
+    <p v-if="deleteRisk(s)" class="small error">プルリクエスト必須のブランチの削除を許すと、消した後に同じ名前で作り直せます（作り直せるのは、管理者か、既にある保護ブランチにあるコミットからだけです）。</p>
     <label class="check"><input type="checkbox" v-model="s.bypass"> 管理者には適用しない</label>
     <div class="row"><span class="grow"></span><button type="button" class="ghost" @click="s.editing := None">やめる</button><button type="submit">保存</button></div>
     <p v-if="s.error.mapC(_.nonEmpty)" class="error">{{ s.error }}</p>

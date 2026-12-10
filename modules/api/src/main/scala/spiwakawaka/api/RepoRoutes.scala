@@ -2,7 +2,6 @@ package spiwakawaka.api
 
 import cats.effect.*
 import cats.syntax.all.*
-import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
@@ -12,9 +11,7 @@ import spiwakawaka.db.*
 import spiwakawaka.git.Git
 import spiwakawaka.shared.*
 
-import java.util.UUID
-
-/** 名前空間・リポジトリ・メンバー・保護ブランチ・GC・最近の動き。 */
+/** リポジトリ（一覧・作成・変更・削除）・GC・最近の動き・Git LFS の使用量。 */
 final class RepoRoutes(repos: RepoStore,
                        svc: RepoService,
                        audit: AuditStore,
@@ -26,107 +23,15 @@ final class RepoRoutes(repos: RepoStore,
                        val sessions: SessionAuth) extends RepoRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
-    case req @ GET -> Root / "api" / "namespaces" => getNamespaces(req)
-    case req @ POST -> Root / "api" / "namespaces" => postNamespace(req)
-    case req @ GET -> Root / "api" / "namespaces" / ns => getNamespace(req, ns)
-    case req @ PATCH -> Root / "api" / "namespaces" / ns => patchNamespace(req, ns)
-    case req @ DELETE -> Root / "api" / "namespaces" / ns => deleteNamespace(req, ns)
-    case req @ GET -> Root / "api" / "namespaces" / ns / "members" => getNamespaceMembers(req, ns)
-    case req @ POST -> Root / "api" / "namespaces" / ns / "members" => postNamespaceMember(req, ns)
-    case req @ PATCH -> Root / "api" / "namespaces" / ns / "members" / UuidVar(id) => patchNamespaceMember(req, ns, id)
-    case req @ DELETE -> Root / "api" / "namespaces" / ns / "members" / UuidVar(id) =>
-      deleteNamespaceMember(req, ns, id)
     case req @ GET -> Root / "api" / "repos" => getRepos(req)
     case req @ POST -> Root / "api" / "repos" => postRepo(req)
     case req @ GET -> Root / "api" / "repos" / ns / name => getRepo(req, ns, name)
     case req @ PATCH -> Root / "api" / "repos" / ns / name => patchRepo(req, ns, name)
     case req @ DELETE -> Root / "api" / "repos" / ns / name => deleteRepo(req, ns, name)
-    case req @ GET -> Root / "api" / "repos" / ns / name / "members" => getMembers(req, ns, name)
-    case req @ POST -> Root / "api" / "repos" / ns / name / "members" => postMember(req, ns, name)
-    case req @ PATCH -> Root / "api" / "repos" / ns / name / "members" / UuidVar(id) => patchMember(req, ns, name, id)
-    case req @ DELETE -> Root / "api" / "repos" / ns / name / "members" / UuidVar(id) => deleteMember(req, ns, name, id)
-    case req @ GET -> Root / "api" / "repos" / ns / name / "protections" => getProtections(req, ns, name)
-    case req @ POST -> Root / "api" / "repos" / ns / name / "protections" => putProtection(req, ns, name, None)
-    case req @ PUT -> Root / "api" / "repos" / ns / name / "protections" / UuidVar(id) =>
-      putProtection(req, ns, name, Some(id))
-    case req @ DELETE -> Root / "api" / "repos" / ns / name / "protections" / UuidVar(id) =>
-      deleteProtection(req, ns, name, id)
     case req @ POST -> Root / "api" / "repos" / ns / name / "gc" => postGc(req, ns, name)
     case req @ GET -> Root / "api" / "repos" / ns / name / "events" => getEvents(req, ns, name)
     case req @ GET -> Root / "api" / "repos" / ns / name / "lfs" => getLfsUsage(req, ns, name)
   }
-
-  // ---------------------------------------------------------------- 名前空間
-
-  private def getNamespaces(req: Request[IO]): IO[Response[IO]] = viewer(req)(s => svc.namespaceDtos(s).flatMap(Ok(_)))
-
-  private def postNamespace(req: Request[IO]): IO[Response[IO]] =
-    authed(req)(s =>
-      body[CreateNamespaceReq](req)(r =>
-        respond(svc.createNamespace(s, r))(n => Created(nsDto(n, 0, Some(Role.Admin))))
-      )
-    )
-
-  private def nsDto(n: Namespace, repos: Int, role: Option[Role]) =
-    NamespaceDto(n.id, n.name, n.description, repos, role.map(_.asString))
-
-  private def getNamespace(req: Request[IO], ns: String): IO[Response[IO]] =
-    viewer(req)(s =>
-      svc.namespaceDtos(s, Some(ns)).flatMap(_.headOption.fold(err(ErrorCode.NamespaceNotFound))(Ok(_)))
-    )
-
-  /** 名前空間の管理者（またはシステム管理者）だけ。 */
-  private def nsAdmin(req: Request[IO], ns: String)(f: (AuthSession, Namespace) => IO[Response[IO]]): IO[Response[IO]] =
-    authed(req)(s =>
-      repos.namespace(ns).flatMap {
-        case None => err(ErrorCode.NamespaceNotFound)
-        case Some(n) =>
-          repos.namespaceMembers(n.id).flatMap(ms =>
-            if Access.namespaceRole(s, ms).contains(Role.Admin) then f(s, n) else err(ErrorCode.NamespaceAdminRequired)
-          )
-      }
-    )
-
-  private def patchNamespace(req: Request[IO], ns: String): IO[Response[IO]] =
-    nsAdmin(req, ns)((_, n) =>
-      body[UpdateNamespaceReq](req)(r => repos.updateNamespace(n.id, r.description.getOrElse("").trim) *> NoContent())
-    )
-
-  private def deleteNamespace(req: Request[IO], ns: String): IO[Response[IO]] =
-    nsAdmin(req, ns)((s, n) =>
-      repos.deleteNamespace(n.id).ifM(
-        audit.by(Actor.of(s), "namespace.delete", Some(n.name), Json.obj()) *> NoContent(),
-        err(ErrorCode.NamespaceNotEmpty)
-      )
-    )
-
-  /** メンバーの一覧は、その名前空間のメンバー（とシステム管理者）だけが見られる。 */
-  private def getNamespaceMembers(req: Request[IO], ns: String): IO[Response[IO]] =
-    authed(req)(s =>
-      repos.namespace(ns).flatMap {
-        case None => err(ErrorCode.NamespaceNotFound)
-        case Some(n) =>
-          repos.namespaceMembers(n.id).flatMap(ms =>
-            if Access.namespaceRole(s, ms).isEmpty then err(ErrorCode.NamespaceNotFound)
-            else svc.members(ms).flatMap(Ok(_))
-          )
-      }
-    )
-
-  private def postNamespaceMember(req: Request[IO], ns: String): IO[Response[IO]] =
-    nsAdmin(req, ns)((s, n) => body[AddMemberReq](req)(r => addMember(s, Some(n.id), None, n.name, r)))
-
-  private def patchNamespaceMember(req: Request[IO], ns: String, id: UUID): IO[Response[IO]] =
-    nsAdmin(req, ns)((s, n) =>
-      body[UpdateMemberReq](req)(r =>
-        updateMember(s, id, (nsId, _) => nsId.contains(n.id), n.name, r, repos.namespaceMembers(n.id))
-      )
-    )
-
-  private def deleteNamespaceMember(req: Request[IO], ns: String, id: UUID): IO[Response[IO]] =
-    nsAdmin(req, ns)((s, n) =>
-      removeMember(s, id, (nsId, _) => nsId.contains(n.id), n.name, repos.namespaceMembers(n.id))
-    )
 
   // ---------------------------------------------------------------- リポジトリ
 
@@ -195,139 +100,6 @@ final class RepoRoutes(repos: RepoStore,
 
   private def deleteRepo(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
     inRepo(req, ns, name, Role.Admin)(c => c.s.fold(err(ErrorCode.NotLoggedIn))(s => svc.delete(c, s) *> NoContent()))
-
-  // ---------------------------------------------------------------- メンバー
-
-  private def getMembers(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name)(c => svc.members(c.members).flatMap(Ok(_)))
-
-  private def postMember(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Admin)(c =>
-      body[AddMemberReq](req)(r => addMember(c.s.get, None, Some(c.repo.id), c.repo.fullName, r))
-    )
-
-  private def patchMember(req: Request[IO], ns: String, name: String, id: UUID): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Admin)(c =>
-      body[UpdateMemberReq](req)(r =>
-        updateMember(c.s.get, id, (_, repoId) => repoId.contains(c.repo.id), c.repo.fullName, r, repos.members(c.repo))
-      )
-    )
-
-  private def deleteMember(req: Request[IO], ns: String, name: String, id: UUID): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Admin)(c =>
-      removeMember(c.s.get, id, (_, repoId) => repoId.contains(c.repo.id), c.repo.fullName, repos.members(c.repo))
-    )
-
-  private def addMember(s: AuthSession,
-                        nsId: Option[UUID],
-                        repoId: Option[UUID],
-                        target: String,
-                        r: AddMemberReq): IO[Response[IO]] =
-    (Role.parse(r.role), r.userId, r.group.map(_.trim).filter(_.nonEmpty)) match {
-      case (None, _, _) => err(ErrorCode.RoleInvalid)
-      case (_, None, None) | (_, Some(_), Some(_)) => err(ErrorCode.MemberTargetRequired)
-      case (Some(role), u, g) =>
-        repos.addMember(nsId, repoId, u, g, role) *>
-          audit.by(Actor.of(s), "member.add", Some(target), r.asJson) *> NoContent()
-    }
-
-  /** owns は、そのメンバーがこの名前空間・リポジトリのものか。管理者を 1 人も残さない変更は断る。 */
-  private def updateMember(s: AuthSession,
-                           id: UUID,
-                           owns: (Option[UUID], Option[UUID]) => Boolean,
-                           target: String,
-                           r: UpdateMemberReq,
-                           all: IO[List[Member]]): IO[Response[IO]] =
-    Role.parse(r.role) match {
-      case None => err(ErrorCode.RoleInvalid)
-      case Some(role) =>
-        repos.member(id).flatMap {
-          case Some((n, rp)) if owns(n, rp) =>
-            all.flatMap(ms =>
-              if role != Role.Admin && !keepsAdmin(ms, id) then err(ErrorCode.LastAdminRequired)
-              else
-                repos.updateMember(id, role) *>
-                  audit.by(Actor.of(s), "member.update", Some(target), r.asJson) *> NoContent()
-            )
-          case _ => err(ErrorCode.MemberNotFound)
-        }
-    }
-
-  private def removeMember(s: AuthSession,
-                           id: UUID,
-                           owns: (Option[UUID], Option[UUID]) => Boolean,
-                           target: String,
-                           all: IO[List[Member]]): IO[Response[IO]] =
-    repos.member(id).flatMap {
-      case Some((n, rp)) if owns(n, rp) =>
-        all.flatMap(ms =>
-          if !keepsAdmin(ms, id) then err(ErrorCode.LastAdminRequired)
-          else
-            repos.removeMember(id) *>
-              audit.by(Actor.of(s), "member.remove", Some(target), Json.obj("id" -> id.asJson)) *>
-              NoContent()
-        )
-      case _ => err(ErrorCode.MemberNotFound)
-    }
-
-  /** id のメンバーを外しても（管理者でなくしても）、管理者が残るか（リポジトリなら名前空間の管理者も数える）。 */
-  private def keepsAdmin(ms: List[Member], id: UUID): Boolean =
-    ms.find(_.id == id).forall(_.role != Role.Admin) || ms.exists(m => m.id != id && m.role == Role.Admin)
-
-  // ---------------------------------------------------------------- 保護ブランチ
-
-  private def getProtections(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name)(c => repos.protections(c.repo.id).map(_.map(protectionDto)).flatMap(Ok(_)))
-
-  private def protectionDto(p: ProtectedBranch) =
-    ProtectedBranchDto(
-      p.id,
-      p.pattern,
-      p.requirePr,
-      p.allowForce,
-      p.allowDelete,
-      p.requiredApprovals,
-      p.requiredChecks,
-      p.adminsBypass,
-      p.requireCodeOwners
-    )
-
-  private def putProtection(req: Request[IO], ns: String, name: String, id: Option[UUID]): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Admin)(c =>
-      body[ProtectedBranchReq](req) { r =>
-        val pattern = r.pattern.trim
-        if pattern.isEmpty || !Names.validRefName(pattern.replace("*", "x").replace("?", "x")) then
-          err(ErrorCode.ProtectionPatternInvalid)
-        else {
-          val p = ProtectedBranch(
-            id.getOrElse(UUID.randomUUID()),
-            pattern,
-            r.requirePr,
-            r.allowForce,
-            r.allowDelete,
-            r.requiredApprovals.max(0).min(10),
-            r.requiredChecks.map(_.trim).filter(_.nonEmpty).distinct,
-            r.adminsBypass,
-            r.requireCodeOwners.getOrElse(false)
-          )
-          repos.saveProtection(c.repo.id, id, p).flatMap {
-            case None => if id.isDefined then err(ErrorCode.ProtectionNotFound)
-              else err(ErrorCode.ProtectionPatternInvalid, "同じパターンの規則があります")
-            case Some(pid) =>
-              audit.by(c.actor, "protection.save", Some(c.repo.fullName), r.asJson) *>
-                Ok(protectionDto(p.copy(id = pid)))
-          }
-        }
-      }
-    )
-
-  private def deleteProtection(req: Request[IO], ns: String, name: String, id: UUID): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Admin)(c =>
-      repos.deleteProtection(c.repo.id, id).ifM(
-        audit.by(c.actor, "protection.delete", Some(c.repo.fullName), Json.obj()) *> NoContent(),
-        err(ErrorCode.ProtectionNotFound)
-      )
-    )
 
   // ---------------------------------------------------------------- GC・最近の動き
 

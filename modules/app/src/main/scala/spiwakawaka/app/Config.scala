@@ -67,7 +67,14 @@ object Config {
         maxPackageBytes = long("MAX_PACKAGE_MB").getOrElse(2048L) * 1024 * 1024,
         cronZone = opt("CI_CRON_TZ").flatMap(z => scala.util.Try(java.time.ZoneId.of(z)).toOption)
           .getOrElse(java.time.ZoneId.of("Asia/Tokyo")),
-        oauthClients = clients
+        oauthClients = clients,
+        // トークン・ジョブで使うグループの所属の有効な日数（最後のログインから。0 で無制限）
+        groupMaxAge = Some(int("GROUP_MAX_AGE_DAYS").getOrElse(30)).filter(_ > 0).map(d =>
+          scala.concurrent.duration.FiniteDuration(d.toLong, "days")
+        ),
+        tokenDefaultDays = int("TOKEN_DEFAULT_DAYS").filter(_ > 0).getOrElse(90),
+        tokenMaxDays = int("TOKEN_MAX_DAYS").filter(_ > 0).getOrElse(365),
+        maxHeavyReads = int("CODE_MAX_CONCURRENT").filter(_ > 0).getOrElse(16)
       ),
       staticDir = opt("STATIC_DIR"),
       s3 = S3Config(

@@ -22,7 +22,12 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case NameRequired extends ErrorCode("SPIWAKAWAKA-1014", 400, "名前を入力してください")
   case RequestTooLarge extends ErrorCode("SPIWAKAWAKA-1017", 413, "リクエストが大きすぎます")
   case TooManyRequests extends ErrorCode("SPIWAKAWAKA-1018", 429, "短い時間に要求が多すぎます。しばらく待ってからもう一度試してください")
-  case JobTokenScope extends ErrorCode("SPIWAKAWAKA-1019", 403, "CI のジョブのトークンでは、そのリポジトリとパッケージの API だけを使えます")
+  case JobTokenScope extends ErrorCode(
+      "SPIWAKAWAKA-1019",
+      403,
+      "CI のジョブのトークンで使えるのは、そのリポジトリの読み取り・リリース・コミットの状態・パッケージの API だけです"
+    )
+  case ServerBusy extends ErrorCode("SPIWAKAWAKA-1020", 429, "混み合っています。少し待ってからやり直してください")
   case NamespaceNotFound extends ErrorCode("SPIWAKAWAKA-2001", 404, "名前空間が見つかりません")
   case RepoNotFound extends ErrorCode("SPIWAKAWAKA-2002", 404, "リポジトリが見つかりません")
   case NamespaceNameInvalid
@@ -93,7 +98,8 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case SuggestionNotFound extends ErrorCode("SPIWAKAWAKA-4015", 400, "このコメントには適用できる変更の提案がありません")
   case SuggestionOutdated extends ErrorCode("SPIWAKAWAKA-4016", 409, "提案した後に、その行が変わっています")
   case SuggestionChanged extends ErrorCode("SPIWAKAWAKA-4017", 409, "提案のコメントが書き換えられています。見直してから適用してください")
-  case AutoMergeByJob extends ErrorCode("SPIWAKAWAKA-4018", 403, "CI のジョブのトークンでは自動マージを有効にできません")
+  case PullActionByJob
+    extends ErrorCode("SPIWAKAWAKA-4018", 403, "CI のジョブのトークンでは、承認・マージ・自動マージ・変更の提案の適用はできません")
   case AvatarTooLarge extends ErrorCode("SPIWAKAWAKA-5001", 413, "画像が大きすぎます")
   case AvatarEmpty extends ErrorCode("SPIWAKAWAKA-5002", 400, "画像が空です")
   case AvatarFormatUnsupported extends ErrorCode("SPIWAKAWAKA-5004", 400, "PNG・JPEG・GIF・WebP の画像を選んでください")
@@ -167,7 +173,6 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case MirrorFailed extends ErrorCode("SPIWAKAWAKA-9112", 500, "外部のリポジトリから取ってこられませんでした")
   case LfsFailed extends ErrorCode("SPIWAKAWAKA-9113", 500, "Git LFS のオブジェクトを保存できませんでした")
   case DepsCheckFailed extends ErrorCode("SPIWAKAWAKA-9114", 500, "依存の確かめに失敗しました")
-  case DepsSourceFailed extends ErrorCode("SPIWAKAWAKA-9115", 500, "依存の版・脆弱性を問い合わせられませんでした")
   case DepsUpdateFailed extends ErrorCode("SPIWAKAWAKA-9116", 500, "依存の更新のプルリクエストを作れませんでした")
   case SearchIndexFailed extends ErrorCode("SPIWAKAWAKA-9117", 500, "コード検索の索引を作れませんでした")
   case HookDeliveryFailed extends ErrorCode("SPIWAKAWAKA-9202", 500, "Webhook の送信に失敗しました")

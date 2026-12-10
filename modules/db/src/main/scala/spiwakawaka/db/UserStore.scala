@@ -132,8 +132,20 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
     sql"select g.id, g.name from user_group g join group_member m on m.group_id = g.id where m.user_id = $userId order by g.name"
       .query[Group].to[List]
 
-  def withGroups(userId: UUID): IO[Option[(User, List[Group])]] =
-    tx(findC(userId).flatMap(_.filterNot(_.disabled).traverse(u => groupsOf(u.id).map(u -> _))))
+  /**
+   * 使えるユーザーとグループ（無効にされた人は None）。groupsSince を渡すと、それより前から sruru でログインしていない人の
+   * グループは空にする（グループはログインのときにだけ合わせるので、古い所属で権限を与え続けないように）。
+   */
+  def withGroups(userId: UUID, groupsSince: Option[Instant] = None): IO[Option[(User, List[Group])]] =
+    tx(findC(userId).flatMap(_.filterNot(_.disabled).traverse(u => freshGroups(u.id, groupsSince).map(u -> _))))
+
+  /** グループ（groupsSince より前から最後のログインが無ければ空）。 */
+  private def freshGroups(userId: UUID, groupsSince: Option[Instant]): ConnectionIO[List[Group]] =
+    groupsSince.fold(true.pure[ConnectionIO])(since =>
+      sql"select coalesce(last_login_at > $since, false) from app_user where id = $userId".query[Boolean].option.map(
+        _.contains(true)
+      )
+    ).ifM(groupsOf(userId), List.empty[Group].pure[ConnectionIO])
 
   /** メンバーに加える相手の候補（名前・ログイン名・メールで絞る）。グループは一度ログインした人の所属から。 */
   def principals(q: String, limit: Int = 10): IO[PrincipalsDto] = tx {
@@ -253,8 +265,13 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
     )
   )
 
-  /** 有効なキー（最後は外部のサービスとの連携で発行したものか）。最終使用日時は1分単位で記録する。 */
-  def findKey(hash: Array[Byte], now: Instant): IO[Option[(User, List[Group], UUID, List[String], Boolean)]] = tx(
+  /**
+   * 有効なキー（最後は外部のサービスとの連携で発行したものか）。最終使用日時は1分単位で記録する。
+   * グループは withGroups と同じく、groupsSince より前から最後のログインが無ければ空にする。
+   */
+  def findKey(hash: Array[Byte],
+              now: Instant,
+              groupsSince: Option[Instant] = None): IO[Option[(User, List[Group], UUID, List[String], Boolean)]] = tx(
     sql"""select k.id, k.user_id, k.scopes, k.oauth_client is not null from api_key k join app_user u on u.id = k.user_id
           where k.key_hash = $hash and k.revoked_at is null and (k.expires_at is null or k.expires_at > $now) and not u.disabled"""
       .query[(UUID, UUID, List[String], Boolean)].option.flatMap {
@@ -264,7 +281,7 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
             _ <-
               sql"update api_key set last_used_at = $now where id = $kid and (last_used_at is null or last_used_at < $now - interval '1 minute')".update.run
             u <- findC(uid)
-            gs <- groupsOf(uid)
+            gs <- freshGroups(uid, groupsSince)
           } yield u.map(x => (x, gs, kid, scopes, oauth))
       }
   )
