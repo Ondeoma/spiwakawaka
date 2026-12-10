@@ -3,6 +3,8 @@
 # 要るもの: curl・git・python3
 set -euo pipefail
 BASE=${1:-http://localhost:8126}
+# sbirds-lib の CSRF は、Cookie 付きで出どころのヘッダーが無い POST を断る. 画面からの要求と同じく Sec-Fetch-Site を付ける
+curl() { command curl -H 'Sec-Fetch-Site: same-origin' "$@"; }
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 A="$WORK/a.cookie"; B="$WORK/b.cookie"
