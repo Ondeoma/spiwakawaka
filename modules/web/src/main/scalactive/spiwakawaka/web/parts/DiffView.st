@@ -114,7 +114,8 @@ def hunks(s: State, f: FileDiffDto, fi: Int) = computed {
   val hs = f.newPath.flatMap(s.blobs.v.get).fold(f.hunks)(DiffExpand.expand(f.hunks, _, open))
   val lang = Languages.of(f.newPath.orElse(f.oldPath).getOrElse(""))
   val gaps = if (canExpand(f)) DiffExpand.gaps(hs)._1 else hs.map(_ => None)
-  hs.zip(gaps).map { (h, g) =>
+  // 行の HTML の CRV は s.hl を読むので、依存に入れない（入れると、色付けの結果が届くたびに全ファイルを作り直す）
+  untracked(hs.zip(gaps).map { (h, g) =>
     val texts = h.lines.map(_.text)
     val marks = WordDiff.marks(h)
     def withMarks(v: Vector[String]) = if (marks.isEmpty) v else v.zipWithIndex.map((x, i) => marks.get(i).fold(x)(r => WordDiff.mark(x, r._1, r._2)))
@@ -129,7 +130,7 @@ def hunks(s: State, f: FileDiffDto, fi: Int) = computed {
         }
         HView(h, s.hl.mapC(_.get(key).fold(plain)(withMarks)), g)
     }
-  }
+  })
 }
 
 // ---------------------------------------------------------------- 隠れた行
@@ -141,9 +142,9 @@ def expandable(props: Props, f: FileDiffDto): Boolean = canExpand(f) && props.fu
 def bottomGap(s: State, props: Props, f: FileDiffDto, fi: Int) = computed {
   if (!expandable(props, f)) None
   else {
+    // 広げても最後のハンクの終わりは変わらないので、元のハンクから求める
     val total = f.newPath.flatMap(s.blobs.v.get).map(_.size)
-    hunks(s, f, fi).v.lastOption.flatMap(x => DiffExpand.gaps(List(x.h))._2)
-      .filter(g => !s.expanded.v((fi, g.from)) && total.forall(_ >= g.from))
+    DiffExpand.gaps(f.hunks)._2.filter(g => !s.expanded.v((fi, g.from)) && total.forall(_ >= g.from))
   }
 }
 def gapLabel(s: State, f: FileDiffDto, g: Gap): String =
