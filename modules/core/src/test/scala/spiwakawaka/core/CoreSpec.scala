@@ -275,6 +275,14 @@ class CoreSpec extends munit.FunSuite {
     assertEquals(Workflow.plan(w, CiEvent.Push("main")).map(_.name), List("build", "deploy", "notify"))
   }
 
+  test("起動の条件の説明（事前チェックの画面に出す）") {
+    val w = Workflow.parse(yaml, "x").fold(e => fail(e), identity)
+    val d = Workflow.describeTriggers(w.on)
+    assert(d.exists(_.startsWith("ブランチへの push")), d)
+    assert(d.exists(_.startsWith("プルリクエスト")), d)
+    assert(!d.contains("手動"), d)
+  }
+
   test("ワークフローの誤り") {
     def err(y: String) = Workflow.parse(y, "x").left.toOption.getOrElse(fail(s"通ってしまった: $y"))
     assert(err("jobs: {}").contains("on"))

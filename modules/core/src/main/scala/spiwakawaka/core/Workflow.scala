@@ -113,6 +113,16 @@ object Workflow {
   val MaxMatrix = 20
   private val NameRe = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$".r
 
+  /** 起動の条件を、人が読む文に並べる（事前チェックの画面に出す）。 */
+  def describeTriggers(t: Triggers): List[String] = {
+    def pats(ps: List[String]) = if (ps.isEmpty) "すべて" else ps.mkString("、")
+    t.pushBranches.map(ps => s"ブランチへの push（${pats(ps)}）").toList ++
+      t.pushTags.map(ps => s"タグの push（${pats(ps)}）") ++
+      t.pullRequest.map(ps => s"プルリクエスト（マージ先: ${pats(ps)}）") ++
+      Option.when(t.manual)("手動") ++
+      t.schedules.map(c => s"定期実行（$c）")
+  }
+
   /** ワークフローがこのイベントで起動するか。 */
   def triggers(w: Workflow, e: CiEvent): Boolean = e match {
     case CiEvent.Push(b) => w.on.pushBranches.exists(ps => ps.isEmpty || ps.exists(Glob.matches(_, b)))

@@ -389,6 +389,31 @@ final case class LogDto(jobId: UUID, state: String, next: Int, text: String) der
 
 final case class RunReq(ref: String, workflow: Option[String]) derives Encoder.AsObject, Decoder
 
+/** プルリクエストのファイルの「確認済み」の印（digest が None なら外す）。 */
+final case class ViewedReq(path: String, digest: Option[String]) derives Encoder.AsObject, Decoder
+
+/** ワークフローの事前チェック（push の前に、YAML が読めるかと、どう動くかを確かめる）。 */
+final case class WorkflowCheckReq(yaml: String, fileName: Option[String]) derives Encoder.AsObject, Decoder
+
+final case class WorkflowJobDto(name: String,
+                                image: String,
+                                steps: List[String],
+                                needs: List[String],
+                                cond: Option[String],
+                                timeoutMinutes: Int,
+                                runsOn: List[String],
+                                secrets: List[String],
+                                cache: Option[String],
+                                artifacts: List[String])
+  derives Encoder.AsObject, Decoder
+
+/** 結果。error があれば読めない（そのときほかは空）。triggers は起動の条件を文で並べたもの。 */
+final case class WorkflowCheckDto(error: Option[String],
+                                  name: Option[String],
+                                  triggers: List[String],
+                                  jobs: List[WorkflowJobDto])
+  derives Encoder.AsObject, Decoder
+
 final case class SecretDto(name: String, updatedAt: Timestamp) derives Encoder.AsObject, Decoder
 final case class SecretReq(name: String, value: String) derives Encoder.AsObject, Decoder
 

@@ -288,6 +288,32 @@ object CiService {
   /** ワークフローのファイルのパスから、既定の名前（拡張子を除いたファイル名）。 */
   def workflowName(path: String): String = path.split('/').last.stripSuffix(".yml").stripSuffix(".yaml")
 
+  /** ワークフローの事前チェック: 読めるか（読めなければ誤りの文言）と、起動の条件・ジョブ（matrix で分けた後）。 */
+  def check(yaml: String, fileName: Option[String]): WorkflowCheckDto =
+    Workflow.parse(yaml, fileName.map(workflowName).filter(_.nonEmpty).getOrElse("workflow")) match {
+      case Left(e) => WorkflowCheckDto(Some(e), None, Nil, Nil)
+      case Right(w) =>
+        WorkflowCheckDto(
+          None,
+          Some(w.name),
+          Workflow.describeTriggers(w.on),
+          w.jobs.map(j =>
+            WorkflowJobDto(
+              j.name,
+              j.image,
+              j.steps.map(_.name),
+              j.needs,
+              j.cond,
+              j.timeoutMinutes,
+              j.runsOn,
+              j.secrets,
+              j.cache.map(c => s"${c.key}（${c.paths.mkString("、")}）"),
+              j.artifacts.map(_.name)
+            )
+          )
+        )
+    }
+
   /** 定期実行の最短の間隔（分）。 */
   val MinScheduleMinutes = 5
 }

@@ -235,11 +235,15 @@ object GitRead {
     }
 
   /** コミットの差分（最初の親との差分。親が無ければ空との差分）。 */
-  def commitDiff(r: Repository, c: RevCommit, path: Option[String] = None): DiffDto =
-    diff(r, c.getParents.headOption.map(_.getId), c.getId, path)
+  def commitDiff(r: Repository, c: RevCommit, path: Option[String] = None, ws: Whitespace = Whitespace.Keep): DiffDto =
+    diff(r, c.getParents.headOption.map(_.getId), c.getId, path, ws)
 
-  /** 2 つのコミットのツリーの差分。 */
-  def diff(r: Repository, from: Option[ObjectId], to: ObjectId, path: Option[String] = None): DiffDto = {
+  /** 2 つのコミットのツリーの差分。ws は空白・空行の違いの扱い。 */
+  def diff(r: Repository,
+           from: Option[ObjectId],
+           to: ObjectId,
+           path: Option[String] = None,
+           ws: Whitespace = Whitespace.Keep): DiffDto = {
     Using.resource(new DiffFormatter(DisabledOutputStream.INSTANCE)) { df =>
       df.setRepository(r)
       df.setDiffComparator(RawTextComparator.DEFAULT)
@@ -249,7 +253,7 @@ object GitRead {
       var budget = MaxDiffTotalBytes
       def take(n: Long): Boolean = if n <= budget then { budget -= n; true }
       else false
-      val files = entries.take(MaxDiffFiles).map(e => fileDiff(r, e, take))
+      val files = entries.take(MaxDiffFiles).map(e => fileDiff(r, e, take, ws))
       DiffDto(files, files.map(_.additions).sum, files.map(_.deletions).sum, entries.size > MaxDiffFiles)
     }
   }
@@ -269,7 +273,7 @@ object GitRead {
     )
 
   /** 1 つのファイルの差分。take は読む大きさを全体の残りから取る（足りなければ false）。 */
-  private def fileDiff(r: Repository, e: DiffEntry, take: Long => Boolean): FileDiffDto = {
+  private def fileDiff(r: Repository, e: DiffEntry, take: Long => Boolean, ws: Whitespace): FileDiffDto = {
     val change = e.getChangeType match {
       case DiffEntry.ChangeType.ADD => "add"
       case DiffEntry.ChangeType.DELETE => "delete"
@@ -294,12 +298,11 @@ object GitRead {
     }
     (text(DiffEntry.Side.OLD), text(DiffEntry.Side.NEW)) match {
       case (Some(a), Some(b)) =>
-        val edits =
-          DiffAlgorithm.getAlgorithm(DiffAlgorithm.SupportedAlgorithm.HISTOGRAM).diff(RawTextComparator.DEFAULT, a, b)
-        val adds = edits.asScala.map(ed => ed.getLengthB).sum
-        val dels = edits.asScala.map(ed => ed.getLengthA).sum
+        val edits = DiffText.edits(a, b, ws)
+        val adds = edits.map(_.getLengthB).sum
+        val dels = edits.map(_.getLengthA).sum
         // 変わった行だけで上限を超えるなら、行を組まない
-        val hunks = if adds + dels > MaxDiffLines then Nil else Hunks.of(a, b, edits.asScala.toList, context = 3)
+        val hunks = if adds + dels > MaxDiffLines then Nil else DiffText.hunks(a, b, edits, context = 3, ws)
         val lines = if adds + dels > MaxDiffLines then adds + dels else hunks.map(_.lines.size).sum
         FileDiffDto(
           oldPath,
@@ -364,51 +367,4 @@ object GitRead {
       }
       found.result()
     }
-}
-
-/** 差分を、前後の行を含むまとまり（hunk）にする。 */
-object Hunks {
-  def of(a: RawText, b: RawText, edits: List[Edit], context: Int): List[HunkDto] =
-    if edits.isEmpty then Nil
-    else {
-      // 近い編集をまとめる（直前の編集だけを見て、線形の時間で）
-      val groups = List.newBuilder[List[Edit]]
-      val cur = scala.collection.mutable.ListBuffer.empty[Edit]
-      edits.foreach { e =>
-        if cur.nonEmpty && e.getBeginA - cur.last.getEndA > 2 * context then {
-          groups += cur.toList; cur.clear()
-        }
-        cur += e
-      }
-      groups += cur.toList
-      groups.result().map { g =>
-        val aStart = (g.head.getBeginA - context).max(0)
-        val aEnd = (g.last.getEndA + context).min(a.size)
-        val bStart = (g.head.getBeginB - context).max(0)
-        val bEnd = (g.last.getEndB + context).min(b.size)
-        val lines = List.newBuilder[DiffLineDto]
-        var ai = aStart
-        var bi = bStart
-        g.foreach { e =>
-          while ai < e.getBeginA do {
-            lines += DiffLineDto("ctx", Some(ai + 1), Some(bi + 1), a.getString(ai))
-            ai += 1; bi += 1
-          }
-          while ai < e.getEndA do {
-            lines += DiffLineDto("del", Some(ai + 1), None, a.getString(ai))
-            ai += 1
-          }
-          while bi < e.getEndB do {
-            lines += DiffLineDto("add", None, Some(bi + 1), b.getString(bi))
-            bi += 1
-          }
-        }
-        while ai < aEnd && bi < bEnd do {
-          lines += DiffLineDto("ctx", Some(ai + 1), Some(bi + 1), a.getString(ai))
-          ai += 1; bi += 1
-        }
-        HunkDto(s"@@ -${aStart + 1},${aEnd - aStart} +${bStart + 1},${bEnd - bStart} @@", lines.result())
-      }
-    }
-
 }

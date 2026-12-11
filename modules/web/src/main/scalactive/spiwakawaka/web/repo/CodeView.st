@@ -9,13 +9,18 @@ import scala.util.{Failure, Success}
 // コード: ディレクトリの中身・最後のコミット・README. 空のリポジトリなら、最初の push の手順を出す.
 case class Props(full: String, at: Option[String], path: String)
 
-case class State(tree: RV[Option[TreeDto]] = RV(None), error: RV[String] = RV(""))
+case class State(tree: RV[Option[TreeDto]] = RV(None), error: RV[String] = RV(""), readmeHtml: RV[String] = RV(""))
 
 def initState() = State()
 
 def mounted(s: State, props: Props): Unit =
   if (!empty.v) Api.tree(props.full, props.at, props.path).onComplete {
-    case Success(t) => s.tree := Some(t)
+    case Success(t) =>
+      s.tree := Some(t)
+      // README が Markdown なら整えて出す（読み込んだときに 1 回だけ変換する）
+      s.readmeHtml := t.readme.filter(_.path.toLowerCase.matches(".*\\.(md|markdown)$")).flatMap(r =>
+        r.text.map(Markdown.render(_, props.full, t.ref, r.path))
+      ).getOrElse("")
     case Failure(e) => s.error := e.getMessage
   }
 
@@ -36,6 +41,7 @@ def crumbs(props: Props): List[(String, String)] = {
 def go(props: Props, r: String): Unit = Router.go(Paths.tree(props.full, r, props.path))
 def last(s: State) = s.tree.mapC(_.flatMap(_.lastCommit))
 def readme(s: State) = s.tree.mapC(_.flatMap(_.readme))
+
 def cloneUrl = Store.repo.mapC(_.map(_.cloneUrl).getOrElse(""))
 def branch = Store.repo.mapC(_.map(_.defaultBranch).getOrElse("main"))
 def setup = computed {
@@ -81,7 +87,8 @@ def existing = computed { s"git remote add origin ${cloneUrl.v}\ngit push -u ori
     </table>
     <section v-if="readme(s).mapC(_.isDefined)" class="panel readme">
       <h3>{{ readme(s).v.map(_.path.split('/').last).getOrElse("") }}</h3>
-      <pre class="text-view">{{ readme(s).v.flatMap(_.text).getOrElse("") }}</pre>
+      <div v-if="s.readmeHtml.mapC(_.nonEmpty)" class="md-body" v-html="s.readmeHtml" v-markdown="s.readmeHtml"></div>
+      <pre v-else class="text-view">{{ readme(s).v.flatMap(_.text).getOrElse("") }}</pre>
     </section>
   </template>
 </template>

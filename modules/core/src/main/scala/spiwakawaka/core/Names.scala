@@ -27,7 +27,8 @@ object Names {
       "sw.js",
       "rum",
       "v2",
-      "packages"
+      "packages",
+      "help"
     )
 
   /** 名前空間・リポジトリの名前（英数字で始まり、英数字・.・_・- で 100 文字まで。.git で終わらない）。 */

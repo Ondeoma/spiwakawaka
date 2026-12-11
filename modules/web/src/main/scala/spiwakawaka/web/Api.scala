@@ -155,10 +155,12 @@ object Api extends sbirds.web.ApiBase {
     query("ref" -> Some(ref), "path" -> Some(path))
   def commits(full: String, ref: Option[String], path: Option[String], skip: Int): Future[List[CommitDto]] =
     get[List[CommitDto]](r(full) + "/commits" + query("ref" -> ref, "path" -> path, "skip" -> Some(skip.toString)))
+  // 差分は、この端末で選んだ空白の扱い（DiffPrefs.ws）で作る
+  private def ws = Option(DiffPrefs.ws.v).filter(_ != "none")
   def commit(full: String, sha: String): Future[CommitDetailDto] =
-    get[CommitDetailDto](r(full) + s"/commits/${seg(sha)}")
+    get[CommitDetailDto](r(full) + s"/commits/${seg(sha)}" + query("ws" -> ws))
   def compare(full: String, base: String, head: String): Future[CompareDto] =
-    get[CompareDto](r(full) + "/compare" + query("base" -> Some(base), "head" -> Some(head)))
+    get[CompareDto](r(full) + "/compare" + query("base" -> Some(base), "head" -> Some(head), "ws" -> ws))
   def editFile(full: String, e: EditFileReq): Future[Json] = put[Json](r(full) + "/files", e.asJson)
 
   // ---------------------------------------------------------------- プルリクエスト
@@ -166,6 +168,12 @@ object Api extends sbirds.web.ApiBase {
   def pulls(full: String, state: String): Future[List[PullDto]] =
     get[List[PullDto]](r(full) + "/pulls" + query("state" -> Some(state)))
   def pull(full: String, n: Int): Future[PullDetailDto] = get[PullDetailDto](r(full) + s"/pulls/$n")
+  def viewed(full: String, n: Int): Future[Map[String, String]] =
+    get[Map[String, String]](r(full) + s"/pulls/$n/viewed")
+  def setViewed(full: String, n: Int, v: ViewedReq): Future[Map[String, String]] =
+    put[Map[String, String]](r(full) + s"/pulls/$n/viewed", v.asJson)
+  def checkWorkflow(c: WorkflowCheckReq): Future[WorkflowCheckDto] =
+    post[WorkflowCheckDto]("/api/workflows/check", c.asJson)
   def createPull(full: String, c: CreatePullReq): Future[PullDetailDto] =
     post[PullDetailDto](r(full) + "/pulls", c.asJson)
   def updatePull(full: String, n: Int, u: UpdatePullReq): Future[PullDetailDto] =

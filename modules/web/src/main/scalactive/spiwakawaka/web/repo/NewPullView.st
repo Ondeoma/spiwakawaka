@@ -52,6 +52,7 @@ def mounted(s: State, props: Props): Unit = {
   }
   loadTemplate(s, props)
   watch(s.source, false)((_, _) => compare(s, props))
+  watch(DiffPrefs.ws, false)((_, _) => compare(s, props))
   watch(s.target, false)((_, _) => { compare(s, props); loadTemplate(s, props) })
 }
 
@@ -89,7 +90,7 @@ def nothing(s: State) = s.cmp.mapC(_.exists(_.commits.isEmpty))
     <ul class="commits small">
       <li v-for="c in commits(s)" :key="c.sha"><code>{{ c.shortSha }}</code> {{ c.title }} <span class="muted">{{ c.author.name }}</span></li>
     </ul>
-    <DiffView :diff="diff(s).v" />
+    <DiffView :diff="diff(s).v" :full="props.full" :oldRef="s.cmp.v.flatMap(_.mergeBase)" :newRef="Some(s.source.v)" />
   </template>
 </template>
 

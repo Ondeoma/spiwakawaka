@@ -1,7 +1,7 @@
 <script lang="scala">
 import spiwakawaka.web.*
 import spiwakawaka.shared.*
-import spiwakawaka.web.parts.FileFinder
+import spiwakawaka.web.parts.{FileFinder, RepoTree}
 import spiwakawaka.web.views.CodeSearchView
 import io.github.ondeoma.scalactive.components.routes.RouterComponent
 import org.scalajs.dom
@@ -74,12 +74,11 @@ def routes(props: Props): PathPatternRoutes = {
 def base(props: Props): String = "/" + full(props)
 
 /** 今見ているブランチ（tree・blob・commits の画面ならその ref、ほかは既定のブランチ）. */
-def currentRef(props: Props): String = {
-  val rest = new dom.URL(Router.href.v).pathname.stripPrefix(base(props)).stripPrefix("/").split('/').toList
-  rest match {
-    case ("tree" | "blob" | "commits") :: r :: _ => Paths.dec(r)
-    case _ => Store.repo.v.map(_.defaultBranch).getOrElse("main")
-  }
+def currentRef(props: Props): String =
+  RepoAt.of(full(props), Router.href.v).ref.orElse(Store.repo.v.map(_.defaultBranch)).getOrElse("main")
+/** コードの画面（トップ・tree・blob）なら、左にファイルのツリーを出す（空のリポジトリを除く）. */
+def codeTab(props: Props) = computed {
+  Set("", "tree", "blob")(RepoAt.of(full(props), Router.href.v).kind) && !Store.repo.v.exists(_.empty)
 }
 def search(s: State, props: Props): Unit = if (s.q.v.trim.nonEmpty) {
   val r = currentRef(props)
@@ -136,9 +135,12 @@ def commitsHref(props: Props) = Store.repo.mapC(r => Paths.commits(full(props), 
   </div>
   <p v-if="s.error.mapC(_.nonEmpty)" class="page error">{{ s.error }}</p>
   <p v-if="importing" class="page notice"><span class="spin"></span>取り込み元から取ってきています。終わると自動で表示し直します。</p>
-  <div v-if="loaded(props)" class="page repo-body">
-    <CodeView v-if="atTop(props)" :full="full(props)" :at="None" path="" />
-    <RouterComponent v-else :routes="routes(props)" :prefix="base(props)" />
+  <div v-if="loaded(props)" :class='if (codeTab(props).v) "page repo-body code-grid" else "page repo-body"'>
+    <RepoTree v-if="codeTab(props)" :full="full(props)" />
+    <div class="code-main">
+      <CodeView v-if="atTop(props)" :full="full(props)" :at="None" path="" />
+      <RouterComponent v-else :routes="routes(props)" :prefix="base(props)" />
+    </div>
   </div>
   <FileFinder v-if="s.finder" :full="full(props)" :at="currentRef(props)" :onClose="_ => s.finder := false" />
 </template>
@@ -158,5 +160,7 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 .3rem; font-
 .spin { width: .9rem; height: .9rem; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .tabs { margin: .5rem 0 0; border-bottom: none; }
+.code-grid { display: flex; gap: 1rem; align-items: flex-start; }
+.code-main { flex: 1; min-width: 0; }
 .count { background: var(--line); border-radius: 999px; padding: 0 .45rem; font-size: .75rem; }
 </style>

@@ -44,9 +44,10 @@ def trigger(r: RunDto): String = r.event match {
 </script>
 
 <template>
-  <div v-if="Store.canWrite" class="toolbar">
-    <span class="grow small muted hide-sp">ワークフローは <code>.spiwakawaka/workflows/*.yml</code> に置きます。</span>
-    <form class="row" @submit.prevent="start(s, props)"><input type="text" v-model="s.ref" placeholder="ブランチ・タグ"><button type="submit">手動で実行</button></form>
+  <div class="toolbar">
+    <span class="grow small muted">ワークフローは <code>.spiwakawaka/workflows/*.yml</code> に置きます。
+      <RouterLink to="/help/workflows">書き方の説明・事前チェック</RouterLink></span>
+    <form v-if="Store.canWrite" class="row" @submit.prevent="start(s, props)"><input type="text" v-model="s.ref" placeholder="ブランチ・タグ"><button type="submit">手動で実行</button></form>
   </div>
   <p v-if="s.error.mapC(_.nonEmpty)" class="error">{{ s.error }}</p>
   <table class="list">

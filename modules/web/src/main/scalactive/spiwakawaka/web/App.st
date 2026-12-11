@@ -23,6 +23,7 @@ val routes: PathPatternRoutes = List(
   ("/search", _ => CodeSearchView(repo = None)),
   ("/notifications", _ => NotificationsView()),
   ("/packages", _ => PackagesView()),
+  ("/help/workflows", _ => WorkflowHelpView()),
   ("/packages/:ns/:tpe/:name", r =>
     PackageView(ns = r.pathname.groups("ns"), tpe = r.pathname.groups("tpe"), name = spiwakawaka.shared.Paths.dec(r.pathname.groups("name")))),
   ("/:ns", r => NamespaceView(ns = r.pathname.groups("ns"))),

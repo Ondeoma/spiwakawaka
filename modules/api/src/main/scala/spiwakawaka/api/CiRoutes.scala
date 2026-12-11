@@ -25,6 +25,7 @@ final class CiRoutes(ci: CiStore,
                      val sessions: SessionAuth) extends RepoRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
+    case req @ POST -> Root / "api" / "workflows" / "check" => postWorkflowCheck(req)
     case req @ GET -> Root / "api" / "repos" / ns / name / "runs" => getRuns(req, ns, name)
     case req @ POST -> Root / "api" / "repos" / ns / name / "runs" => postRun(req, ns, name)
     case req @ GET -> Root / "api" / "repos" / ns / name / "runs" / IntVar(n) => getRun(req, ns, name, n)
@@ -38,6 +39,10 @@ final class CiRoutes(ci: CiStore,
     case req @ GET -> Root / "api" / "repos" / ns / name / "statuses" / sha => getStatuses(req, ns, name, sha)
     case req @ POST -> Root / "api" / "repos" / ns / name / "statuses" / sha => postStatus(req, ns, name, sha)
   }
+
+  /** ワークフローの事前チェック（ログインした人だけ。YAML は 128 KiB まで）。 */
+  private def postWorkflowCheck(req: Request[IO]): IO[Response[IO]] =
+    authed(req)(_ => bodyLimited[WorkflowCheckReq](req, 128 * 1024)(r => Ok(CiService.check(r.yaml, r.fileName))))
 
   private def getRuns(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
     inRepo(req, ns, name)(c =>

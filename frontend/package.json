@@ -12,7 +12,9 @@
     "vite": "^8.3.8"
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
     "highlight.js": "~11.11.1",
-    "lowlight": "^3.3.0"
+    "lowlight": "^3.3.0",
+    "marked": "^16.4.2"
   }
 }

@@ -14,6 +14,10 @@ case class Props(full: String, n: Int)
 case class State(d: RV[Option[PullDetailDto]] = RV(None),
                  tab: RV[String] = RV("talk"),
                  diff: RV[Option[DiffDto]] = RV(None),
+                 // 差分の古い側（マージベース）と、自分の「確認済み」の印. since は「前回の自分のレビューから」の起点
+                 cmpBase: RV[Option[String]] = RV(None),
+                 viewed: RV[Map[String, String]] = RV(Map.empty),
+                 since: RV[Option[String]] = RV(None),
                  comment: RV[String] = RV(""),
                  method: RV[String] = RV("merge"),
                  deleteBranch: RV[Boolean] = RV(true),
@@ -30,14 +34,34 @@ def load(s: State, props: Props): Unit = Api.pull(props.full, props.n).onComplet
   case Failure(e) => s.error := e.getMessage
 }
 
-def loadDiff(s: State, props: Props): Unit = s.d.v.foreach(d =>
-  Toasts.report(Api.compare(props.full, d.pull.baseSha, d.pull.headSha))(c => s.diff := Some(c.diff))
-)
+def loadDiff(s: State, props: Props): Unit = s.d.v.foreach(loadDiffOf(s, props, _))
+def loadDiffOf(s: State, props: Props, d: PullDetailDto): Unit = {
+  Toasts.report(Api.compare(props.full, s.since.v.getOrElse(d.pull.baseSha), d.pull.headSha)) { c =>
+    s.diff := Some(c.diff); s.cmpBase := c.mergeBase
+  }
+  if (Store.loggedIn.v) Toasts.report(Api.viewed(props.full, props.n))(s.viewed := _)
+}
+/** 自分の最後のレビューの時点の先頭（その後に push があったときだけ）. */
+def lastReviewed(s: State) = s.d.mapC(_.flatMap(d =>
+  d.reviews.filter(r => r.author.exists(a => Store.myId.contains(a.id))).lastOption.map(_.headSha).filter(_ != d.pull.headSha)))
+def markViewed(s: State, props: Props, v: (String, Option[String])): Unit =
+  Toasts.report(Api.setViewed(props.full, props.n, ViewedReq(v._1, v._2)))(s.viewed := _)
+/** 「確認済み」の印は、すべての変更を見ているときだけ（範囲を絞ると差分の要約が変わるため）. */
+def onViewed(s: State, props: Props): Option[((String, Option[String])) => Unit] =
+  Option.when(Store.loggedIn.v && s.since.v.isEmpty)(v => markViewed(s, props, v))
+def viewedNow(s: State) = computed { if (s.since.v.isEmpty) s.viewed.v else Map.empty[String, String] }
+def sinceChanged(s: State, props: Props, e: org.scalajs.dom.Event): Unit = {
+  val v = e.target.asInstanceOf[org.scalajs.dom.html.Select].value
+  s.since := Option(v).filter(_.nonEmpty)
+  s.diff := None
+  loadDiff(s, props)
+}
 
 def mounted(s: State, props: Props): Unit = {
   load(s, props)
   watch(Store.tick, false)((_, _) => load(s, props))
   watch(s.tab, false)((_, t) => if (t == "diff" && s.diff.v.isEmpty) loadDiff(s, props))
+  watch(DiffPrefs.ws, false)((_, _) => if (s.tab.v == "diff") loadDiff(s, props) else s.diff := None)
 }
 
 /** 操作して、結果の詳細が返ればそのまま使い、返らなければ読み直す。ブランチが動く操作だけリポジトリも読み直す。 */
@@ -90,7 +114,7 @@ def canLine(s: State) = computed { Store.loggedIn.v && isOpen(s).v }
 def apply(s: State, props: Props, c: CommentDto): Unit = Dialog.confirm("この提案を元のブランチにコミットしますか？", "コミット") {
   s.diff := None
   done(s, props, "提案をコミットしました", moved = true)(Api.applySuggestion(props.full, props.n, c).map { d =>
-    if (s.tab.v == "diff") Toasts.report(Api.compare(props.full, d.pull.baseSha, d.pull.headSha))(x => s.diff := Some(x.diff))
+    if (s.tab.v == "diff") { s.since := None; loadDiffOf(s, props, d) }
     d
   })
 }
@@ -247,9 +271,16 @@ val methods = List("merge" -> "マージコミットを作る", "squash" -> "1 �
     </table>
 
     <template v-if='s.tab.mapC(_ == "diff")'>
-      <p v-if="canLine(s)" class="small muted">行番号（右の列）を押すと、その行にコメントや変更の提案を書けます。</p>
+      <div class="row small">
+        <span v-if="canLine(s)" class="muted grow">行番号（右の列）を押すと、その行にコメントや変更の提案を書けます。</span>
+        <select v-if="lastReviewed(s).mapC(_.isDefined)" class="small" @change="sinceChanged(s, props, event)" title="差分の範囲">
+          <option value="" :selected="s.since.mapC(_.isEmpty)">すべての変更</option>
+          <option :value='lastReviewed(s).v.getOrElse("")' :selected="s.since.mapC(_.isDefined)">前回の自分のレビュー（{{ lastReviewed(s).v.map(_.take(7)).getOrElse("") }}）からの変更</option>
+        </select>
+      </div>
       <DiffView v-if="s.diff.mapC(_.isDefined)" :diff="diffOrEmpty(s).v" :notes="notes(s)" :canComment="canLine(s).v"
-        :onLine="l => openLine(s, l)" :canApply="canApply(s).v" :onApply="c => apply(s, props, c)" />
+        :onLine="l => openLine(s, l)" :canApply="canApply(s).v" :onApply="c => apply(s, props, c)"
+        :full="props.full" :oldRef="s.cmpBase.v" :newRef="p(s).v.map(_.headSha)" :viewed="viewedNow(s)" :onViewed="onViewed(s, props)" />
       <p v-else class="muted">読み込んでいます…</p>
     </template>
     <Modal v-if="s.line.mapC(_.isDefined)" :onClose="_ => s.line := None" :wide="true">

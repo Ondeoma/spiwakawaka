@@ -100,6 +100,8 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case SuggestionChanged extends ErrorCode("SPIWAKAWAKA-4017", 409, "提案のコメントが書き換えられています。見直してから適用してください")
   case PullActionByJob
     extends ErrorCode("SPIWAKAWAKA-4018", 403, "CI のジョブのトークンでは、承認・マージ・自動マージ・変更の提案の適用はできません")
+  case ViewedInvalid extends ErrorCode("SPIWAKAWAKA-4019", 400, "確認済みの印のパスか要約が正しくありません")
+  case ViewedTooMany extends ErrorCode("SPIWAKAWAKA-4020", 400, "確認済みにできるファイルの数を超えています")
   case AvatarTooLarge extends ErrorCode("SPIWAKAWAKA-5001", 413, "画像が大きすぎます")
   case AvatarEmpty extends ErrorCode("SPIWAKAWAKA-5002", 400, "画像が空です")
   case AvatarFormatUnsupported extends ErrorCode("SPIWAKAWAKA-5004", 400, "PNG・JPEG・GIF・WebP の画像を選んでください")

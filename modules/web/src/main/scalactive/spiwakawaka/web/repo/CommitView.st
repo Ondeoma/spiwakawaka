@@ -10,9 +10,14 @@ case class State(detail: RV[Option[CommitDetailDto]] = RV(None))
 
 def initState() = State()
 
-def mounted(s: State, props: Props): Unit = Toasts.report(Api.commit(props.full, props.sha)) { d =>
+def load(s: State, props: Props): Unit = Toasts.report(Api.commit(props.full, props.sha)) { d =>
   s.detail := Some(d)
   pageTitle(d.commit.title)
+}
+
+def mounted(s: State, props: Props): Unit = {
+  load(s, props)
+  watch(DiffPrefs.ws, false)((_, _) => load(s, props))
 }
 
 def c(s: State) = s.detail.mapC(_.map(_.commit))
@@ -34,7 +39,7 @@ def body(s: State) = s.detail.mapC(_.map(d => Fmt.withTaskLinks(d.commit.message
           <template v-else>{{ Fmt.statusText(st) }}</template></span>
       </div>
     </div>
-    <DiffView :diff="diff(s).v" />
+    <DiffView :diff="diff(s).v" :full="props.full" :oldRef="c(s).v.flatMap(_.parents.headOption)" :newRef="Some(props.sha)" />
   </template>
 </template>
 

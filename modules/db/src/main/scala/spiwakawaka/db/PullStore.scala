@@ -187,6 +187,31 @@ final class PullStore(xa: Transactor[IO]) extends TxStore(xa) {
     } yield added
   )
 
+  /** 人ごとの「確認済み」の印（パス → 差分の要約）。 */
+  def viewed(prId: UUID, userId: UUID): IO[Map[String, String]] = tx(
+    sql"select path, digest from pr_file_view where pr_id = $prId and user_id = $userId".query[(
+      String,
+      String
+    )].to[List]
+  ).map(_.toMap)
+
+  /** 印を付ける（digest が None なら外す）。1 つの PR で 1 人が付けられるのは MaxViewed 個まで（超えたら false）。 */
+  def setViewed(prId: UUID, userId: UUID, path: String, digest: Option[String]): IO[Boolean] = tx(
+    digest match {
+      case None =>
+        sql"delete from pr_file_view where pr_id = $prId and user_id = $userId and path = $path".update.run.as(true)
+      case Some(d) =>
+        sql"select count(*) from pr_file_view where pr_id = $prId and user_id = $userId and path <> $path"
+          .query[Int].unique.flatMap(n =>
+            if n >= PullStore.MaxViewed then false.pure[ConnectionIO]
+            else
+              sql"""insert into pr_file_view (pr_id, user_id, path, digest) values ($prId, $userId, $path, $d)
+                    on conflict (pr_id, user_id, path) do update set digest = excluded.digest, created_at = now()"""
+                .update.run.as(true)
+          )
+    }
+  )
+
   def reviews(prId: UUID): IO[List[ReviewRow]] = tx(
     sql"select id, author_id, state, body, head_sha, target_branch, created_at from pr_review where pr_id = $prId order by created_at"
       .query[ReviewRow].to[List]
@@ -278,4 +303,10 @@ final class PullStore(xa: Transactor[IO]) extends TxStore(xa) {
               from pull_request p where""" ++ Fragments.in(fr"p.id", ns)).query[(UUID, Int, Int)].to[List]
       ).map(_.map(r => r._1 -> (r._2, r._3)).toMap)
     )
+}
+
+object PullStore {
+
+  /** 1 つのプルリクエストで、1 人が「確認済み」にできるファイルの数。 */
+  val MaxViewed = 1000
 }

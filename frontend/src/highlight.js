@@ -45,7 +45,7 @@ const MaxChars = 1_000_000
  * lines（行の配列）を、言語 lang として色を付けた行ごとの HTML にする。
  * 言語が分からない・大きすぎる・失敗したときは null（呼び出し側はそのまま出す）。
  */
-async function highlightLines(lang, lines) {
+export async function highlightLines(lang, lines) {
   if (!lang) return null
   const text = lines.join('\n')
   if (text.length > MaxChars) return null

@@ -33,6 +33,8 @@ final class PullRoutes(pulls: PullStore,
       deleteAutoMerge(req, ns, name, n)
     case req @ POST -> Root / "api" / "repos" / ns / name / "pulls" / IntVar(n) / "comments" / UuidVar(id) / "apply" =>
       postApplySuggestion(req, ns, name, n, id)
+    case req @ GET -> Root / "api" / "repos" / ns / name / "pulls" / IntVar(n) / "viewed" => getViewed(req, ns, name, n)
+    case req @ PUT -> Root / "api" / "repos" / ns / name / "pulls" / IntVar(n) / "viewed" => putViewed(req, ns, name, n)
     case req @ PUT -> Root / "api" / "repos" / ns / name / "pulls" / IntVar(n) / "reviewers" =>
       putReviewers(req, ns, name, n)
     case req @ POST -> Root / "api" / "repos" / ns / name / "pulls" / IntVar(n) / "reviews" =>
@@ -150,6 +152,25 @@ final class PullRoutes(pulls: PullStore,
     )
 
   /** レビューを頼む相手を置き換える（作った人か、書き込みの権限のある人）。 */
+  /** 自分の「確認済み」の印（パス → 差分の要約）。 */
+  private def getViewed(req: Request[IO], ns: String, name: String, n: Int): IO[Response[IO]] =
+    inPull(req, ns, name, n)((c, p) => user(c)(s => pulls.viewed(p.id, s.userId).flatMap(Ok(_))))
+
+  private def putViewed(req: Request[IO], ns: String, name: String, n: Int): IO[Response[IO]] =
+    inPull(req, ns, name, n)((c, p) =>
+      user(c)(s =>
+        body[ViewedReq](req) { r =>
+          val path = r.path.trim
+          if path.isEmpty || path.length > 1000 || r.digest.exists(d => d.isEmpty || d.length > 64) then
+            err(ErrorCode.ViewedInvalid)
+          else
+            pulls.setViewed(p.id, s.userId, path, r.digest).flatMap(ok =>
+              if ok then pulls.viewed(p.id, s.userId).flatMap(Ok(_)) else err(ErrorCode.ViewedTooMany)
+            )
+        }
+      )
+    )
+
   private def putReviewers(req: Request[IO], ns: String, name: String, n: Int): IO[Response[IO]] =
     inPull(req, ns, name, n)((c, p) =>
       user(c)(s =>

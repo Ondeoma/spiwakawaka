@@ -47,6 +47,9 @@ final class CodeRoutes(repos: RepoStore,
   private def ref(req: Request[IO], c: RepoCtx): String = param(req, "ref").getOrElse(c.repo.defaultBranch)
   private def path(req: Request[IO]): String = param(req, "path").getOrElse("").stripPrefix("/").stripSuffix("/")
 
+  /** 差分の空白の扱い（ws=none・trim・all・blank。既定は無視しない）。 */
+  private def ws(req: Request[IO]): Whitespace = Whitespace.of(param(req, "ws"))
+
   /** ref をコミットにして f を実行する（ref が無ければ 404。まだ何も push されていなければ RepoEmpty）。 */
   private def atRef[A: io.circe.Encoder](req: Request[IO],
                                          c: RepoCtx)(f: (SpwRepository, ObjectId) => Option[A]): IO[Response[IO]] =
@@ -253,6 +256,8 @@ final class CodeRoutes(repos: RepoStore,
     case Some("jpg" | "jpeg") => `Content-Type`(MediaType.image.jpeg)
     case Some("gif") => `Content-Type`(MediaType.image.gif)
     case Some("webp") => `Content-Type`(MediaType.image.webp)
+    // 画像として <img> で出す（直接開いても、上の CSP の sandbox でスクリプトは動かない）
+    case Some("svg") => `Content-Type`(MediaType.image.`svg+xml`)
     case Some("pdf") => `Content-Type`(MediaType.application.pdf)
     case Some(
           "txt" | "md" | "scala" | "java" | "js" | "ts" | "json" | "yml" | "yaml" | "xml" | "html" | "css" | "sql" | "sh" | "py" | "go" | "rs" | "kt" | "sbt" | "conf" | "properties"
@@ -284,7 +289,7 @@ final class CodeRoutes(repos: RepoStore,
     inRepo(req, ns, name)(c =>
       git.withRepo(c.repo.id)(r =>
         GitRead.resolveCommit(r, sha).flatMap(id => GitRead.commit(r, id.name)).map(rc =>
-          (GitRead.commitDto(rc), GitRead.commitDiff(r, rc, Option(path(req)).filter(_.nonEmpty)))
+          (GitRead.commitDto(rc), GitRead.commitDiff(r, rc, Option(path(req)).filter(_.nonEmpty), ws(req)))
         )
       ).flatMap {
         case None => err(ErrorCode.RevisionNotFound)
@@ -303,7 +308,13 @@ final class CodeRoutes(repos: RepoStore,
           git.withRepo(c.repo.id) { r =>
             (GitRead.resolveCommit(r, b), GitRead.resolveCommit(r, h)).tupled.map { (bid, hid) =>
               val mb = GitRead.mergeBase(r, bid, hid)
-              CompareDto(b, h, mb.map(_.name), GitRead.commitsBetween(r, bid, hid, 250), GitRead.diff(r, mb, hid))
+              CompareDto(
+                b,
+                h,
+                mb.map(_.name),
+                GitRead.commitsBetween(r, bid, hid, 250),
+                GitRead.diff(r, mb, hid, ws = ws(req))
+              )
             }
           }.flatMap(_.fold(err(ErrorCode.RevisionNotFound))(d =>
             enrich(c, d.commits).flatMap(cs => Ok(d.copy(commits = cs)))
