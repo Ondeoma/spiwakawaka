@@ -16,6 +16,7 @@ import sbirds.storage.BlobStore
  * api は REST API と認証・OAuth、gitRoutes は Smart HTTP、mcp は REST API を内部で呼ぶ MCP。
  * depsClient は依存の見張りが外（Maven Central・npm・OSV など）へ問い合わせるクライアント（NetGuard.client。省くとつながない）。
  * searchCfg は横断のコード検索の上限。
+ * scan はウイルスチェックの設定（人が送るファイル＝リリースの添付・アバターだけ調べる。LFS・OCI・パッケージ・CI の成果物は調べない）。
  */
 final class Wiring(xa: Transactor[IO],
                    blobs: BlobStore,
@@ -30,7 +31,11 @@ final class Wiring(xa: Transactor[IO],
                    depsClient: Client[IO] = Wiring.offline,
                    searchCfg: SearchConfig = SearchConfig(),
                    nodeId: String = s"node-${java.util.UUID.randomUUID}",
-                   idp: IdpDirectory = IdpDirectory.none) {
+                   idp: IdpDirectory = IdpDirectory.none,
+                   scan: Option[sbirds.storage.ScanConfig] = None) {
+
+  /** 人が送るファイルの保存先（保存の前にウイルスチェックを挟む）。 */
+  private val uploads = sbirds.storage.ScanningBlobStore.wrap(blobs, scan)
 
   val users = new UserStore(xa)
   val repos = new RepoStore(xa)
@@ -96,7 +101,7 @@ final class Wiring(xa: Transactor[IO],
 
   val api: HttpRoutes[IO] =
     new AuthRoutes(oidc, users, audit, sessions, cfg).routes <+>
-      new UserRoutes(users, audit, blobs, cfg, sessions, idp).routes <+>
+      new UserRoutes(users, audit, uploads, cfg, sessions, idp).routes <+>
       new HomeRoutes(repos, pulls, repoSvc, pullSvc, sessions).routes <+>
       new NotificationRoutes(notificationStore, sessions).routes <+>
       new RepoRoutes(repos, repoSvc, audit, git, mirrors, lfsStore, cfg.lfsQuotaBytes, access, sessions).routes <+>
@@ -112,7 +117,7 @@ final class Wiring(xa: Transactor[IO],
       new CiRoutes(ciStore, pulls, ci, git, audit, box, access, sessions).routes <+>
       new RunnerRoutes(ciStore, ci, audit, runnerBootstrapToken, sessions).routes <+>
       new CiFileRoutes(ciStore, ciFileStore, blobs, audit, cfg, access, sessions).routes <+>
-      new ReleaseRoutes(releases, users, git, blobs, push, hooks, payloads, repos, cfg, access, sessions).routes <+>
+      new ReleaseRoutes(releases, users, git, uploads, push, hooks, payloads, repos, cfg, access, sessions).routes <+>
       new HookRoutes(hookStore, hooks, payloads, audit, box, hookPolicy, access, sessions).routes <+>
       new PackageRoutes(packages, repos, users, usage, access, sessions).routes <+>
       new OAuthRoutes(new OAuthStore(xa), audit, sessions, cfg).routes

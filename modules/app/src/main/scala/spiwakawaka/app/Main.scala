@@ -74,6 +74,10 @@ object Main extends IOApp.Simple {
         lock = new JobLock(xa, cfg.nodeId)
         oidc <- Resource.eval(cfg.oidc.traverse(OidcClient.create(_, http)))
         blobs <- S3BlobStore.resource(cfg.s3).evalTap(_.ensureBucket)
+        // ウイルスチェックの設定（CLAMAV・CLAMAV_ON_FAIL・CLAMAV_MAX_MB. CLAMAV がなければ調べない）
+        scan <- Resource.eval(IO.fromEither(
+          sbirds.storage.ScanConfig.fromEnv(sbirds.http.Env.opt).left.map(new IllegalArgumentException(_))
+        ))
         git <- gitResource(cfg, new GitStore(xa), blobs)
         hookClient <- NetGuard.client(cfg.hookPolicy, 20.seconds)
         // 依存の見張りの問い合わせ（DEPS_HOSTS のホストだけ。そこは内部のアドレスでも許す）
@@ -95,7 +99,8 @@ object Main extends IOApp.Simple {
           depsClient,
           cfg.search,
           cfg.nodeId,
-          new IdpDirectory(http, cfg.oidc)
+          new IdpDirectory(http, cfg.oidc),
+          scan
         )
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](

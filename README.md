@@ -96,6 +96,7 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `CREATOR_GROUPS` | 名前空間を作れるグループ（カンマ区切り。未設定なら全員） |
 | `APP_SECRET` | 16文字以上の秘密の値（シークレットの暗号化など） |
 | `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_REGION` / `S3_PATH_STYLE` | Git の中身・リリースの添付・パッケージの保存先（必須） |
+| `CLAMAV` / `CLAMAV_ON_FAIL` / `CLAMAV_MAX_MB` | 保存の前のウイルスチェック（clamd の `host:port`。未設定なら調べない）。対象はリリースの添付・アバター（LFS・OCI・パッケージ・CI の成果物は調べない）。ウイルスなら保存しない（SBL-1101）。clamd につながらないときは `reject`（既定。SBL-9501 で断る）か `allow`（調べずに保存）。`CLAMAV_MAX_MB`（既定 100）より大きいものは調べない |
 | `GIT_CACHE_DIR` / `GIT_CACHE_MB` | pack の手元のキャッシュ（既定 4096 MB。消えても S3 から読み直す） |
 | `GIT_BLOCK_CACHE_MB` | JGit のメモリ上のキャッシュ（既定 256 MB） |
 | `GIT_MAX_PUSH_MB` / `MAX_ASSET_MB` / `MAX_PACKAGE_MB` | 1 回の push・リリースの添付・パッケージのファイルの上限（既定いずれも 2048 MB） |
