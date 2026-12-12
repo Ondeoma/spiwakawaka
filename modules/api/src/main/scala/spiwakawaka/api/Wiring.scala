@@ -6,6 +6,7 @@ import doobie.Transactor
 import org.http4s.HttpRoutes
 import org.http4s.client.Client
 import sbirds.auth.{IdpDirectory, OidcClient, SecretBox}
+import sbirds.http.UserEventRoutes
 import sbirds.net.NetGuard
 import spiwakawaka.db.*
 import spiwakawaka.git.Git
@@ -98,6 +99,15 @@ final class Wiring(xa: Transactor[IO],
     depsCfg,
     new KeyedLease(jobs, "deps", DepsService.LeaseTtl)
   )
+
+  /** IdP（sruru）で使えなくなった・戻った利用者の処理（知らせの受け口と、1 日 1 回の照らし合わせ〈Main〉から呼ぶ）. */
+  val idpEvents = new IdpUserEvents(users)
+
+  /**
+   * IdP（sruru）からの知らせの受け口（`POST /auth/user-events`. OIDC を使うときだけ）. 回数の制限の外に置く
+   * （/auth/… はログインの枠で数えるが、sruru はまとめて止めた人の分を 1 つの IP から続けて送るため）.
+   */
+  val userEvents: HttpRoutes[IO] = UserEventRoutes.optional(oidc, idpEvents)
 
   val api: HttpRoutes[IO] =
     new AuthRoutes(oidc, users, audit, sessions, cfg).routes <+>

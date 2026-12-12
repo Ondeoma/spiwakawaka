@@ -89,7 +89,8 @@ final case class AdminUserDto(id: UUID,
                               isAdmin: Boolean,
                               disabled: Boolean,
                               lastLoginAt: Option[Timestamp],
-                              groups: List[String])
+                              groups: List[String],
+                              idpRevoked: Boolean = false)
   derives Encoder.AsObject, Decoder
 
 final case class UpdateUserReq(isAdmin: Option[Boolean], disabled: Option[Boolean]) derives Encoder.AsObject, Decoder

@@ -26,7 +26,8 @@ object ApiTestEnv {
   /** depsClient は依存の見張りが外へ問い合わせるクライアント（偽のレジストリ・OSV を渡す）。searchCfg はコード検索の上限。 */
   def resource(xa: doobie.Transactor[IO],
                depsClient: Client[IO] = Wiring.offline,
-               searchCfg: SearchConfig = SearchConfig()): Resource[IO, ApiTestEnv] =
+               searchCfg: SearchConfig = SearchConfig(),
+               oidc: Option[sbirds.auth.OidcClient] = None): Resource[IO, ApiTestEnv] =
     for {
       (git, blobs) <- GitTestEnv.resource(xa)
       seen <- Resource.eval(Ref.of[IO, List[(Headers, String)]](Nil))
@@ -54,7 +55,7 @@ object ApiTestEnv {
         xa,
         blobs,
         git,
-        None,
+        oidc,
         cfg,
         hookClient,
         NetGuard.Policy.allowAll,
@@ -63,7 +64,7 @@ object ApiTestEnv {
         depsClient = depsClient,
         searchCfg = searchCfg
       )
-      _ <- Resource.eval(app.complete((w.packageRoutes <+> w.api <+> w.gitRoutes).orNotFound))
+      _ <- Resource.eval(app.complete((w.userEvents <+> w.packageRoutes <+> w.api <+> w.gitRoutes).orNotFound))
     } yield ApiTestEnv(w, url, seen)
 
   /** ユーザーのアクセストークン（read・write）を作る。 */

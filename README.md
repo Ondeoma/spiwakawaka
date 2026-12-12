@@ -90,7 +90,7 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` | PostgreSQL。冗長構成では3台を並べて `targetServerType=primary` |
 | `PUBLIC_URL` | 公開 URL（`https://` なら Cookie に Secure が付く） |
 | `GIT_URL` | clone の URL の起点（既定 `PUBLIC_URL`） |
-| `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | sruru（OIDC）。Redirect URI は `${PUBLIC_URL}/auth/callback` |
+| `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | sruru（OIDC）。Redirect URI は `${PUBLIC_URL}/auth/callback`。sruru で使えなくなった人を自動で止めるため、sruru のアプリの `user_update_uri` に `${PUBLIC_URL}/auth/user-events` を登録する |
 | `OIDC_GROUPS_CLAIM` | 所属グループのクレーム名（既定 `groups`） |
 | `ADMIN_GROUPS` | システム管理者にするグループ（カンマ区切り） |
 | `CREATOR_GROUPS` | 名前空間を作れるグループ（カンマ区切り。未設定なら全員） |

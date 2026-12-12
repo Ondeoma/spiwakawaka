@@ -121,7 +121,7 @@ def statLine(s: State) = s.stats.mapC(_.map(x =>
         <thead><tr><th>名前</th><th class="hide-sp">グループ</th><th class="hide-sp">最終ログイン</th><th>管理者</th><th>利用</th></tr></thead>
         <tbody>
           <tr v-for="u in s.users" :key="u.id">
-            <td>{{ u.name }} <span class="muted small">{{ u.login }}</span></td>
+            <td>{{ u.name }} <span class="muted small">{{ u.login }}</span> <span v-if="u.idpRevoked" class="badge st-ng" title="sruru で使えなくなった人（sruru で戻すと自動で戻る）">IdP で停止中</span></td>
             <td class="small hide-sp">{{ u.groups.mkString(", ") }}</td>
             <td class="small muted hide-sp">{{ u.lastLoginAt.map(Fmt.ago).getOrElse("") }}</td>
             <td><button class="small" @click="toggleAdmin(s, u)">{{ if (u.isAdmin) "管理者" else "一般" }}</button></td>

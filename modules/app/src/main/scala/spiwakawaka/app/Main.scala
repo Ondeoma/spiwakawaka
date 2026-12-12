@@ -12,7 +12,7 @@ import spiwakawaka.api.*
 import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
 import spiwakawaka.db.*
 import sbirds.observe.{HttpClientTelemetry, HttpTelemetry, Metrics, RumRoutes, Telemetry}
-import sbirds.http.{Errors, Health, RateLimit, RateLimitConfig, SecurityHeaders, Spa}
+import sbirds.http.{Errors, Health, RateLimit, RateLimitConfig, SecurityHeaders, Spa, UserReconciler}
 import sbirds.observe.Log
 import spiwakawaka.core.ErrorCode
 import sbirds.storage.{S3BlobStore, S3Config}
@@ -123,7 +123,9 @@ object Main extends IOApp.Simple {
           ),
           purgeLoop(w.users, w.audit, w.ciStore, w.ciFileStore, w.hookStore, w.repos, w.notificationStore, lock),
           packageGcLoop(w.packages, lock)
-        )
+        ) :+
+          // IdP（sruru）との 1 日 1 回の照らし合わせ（知らせの取りこぼしの保険. OIDC を使うときだけ. 全ノードで 1 つだけ）
+          UserReconciler.optional(oidc, http, lock, w.idpEvents)(w.users.idpSubs)
         _ <- loops.traverse_(_.background)
         // ロードバランサー用のヘルスチェック。DB（プライマリ）に書けない状態なら 503
         health = Health.routes(
@@ -132,7 +134,8 @@ object Main extends IOApp.Simple {
           e => Log.report(ErrorCode.HealthCheckFailed, "", e)
         )
         // MCP のツールは REST API を内部で呼ぶ。Git の Smart HTTP は /<名前空間>/<リポジトリ>.git/ の下
-        all = w.packageRoutes <+> rateLimited(health <+> w.api <+> w.mcp <+> RumRoutes.routes, rate) <+>
+        all = w.userEvents <+> w.packageRoutes <+>
+          rateLimited(health <+> w.api <+> w.mcp <+> RumRoutes.routes, rate) <+>
           gitRateLimited(w.gitRoutes, rate)
         // ビルド済みの画面の配信。存在しないパスは index.html（SPA）
         spa <- Resource.eval(cfg.staticDir.traverse(d =>
@@ -190,7 +193,10 @@ object Main extends IOApp.Simple {
   private def gauges(xa: doobie.Transactor[IO]): Resource[IO, Unit] = {
     def q(sqlText: doobie.Fragment): IO[Long] = sqlText.query[Long].unique.transact(xa)
     List(
-      Metrics.gauge("spiwakawaka.users.total", "有効なユーザーの数")(q(sql"select count(*) from app_user where not disabled")),
+      Metrics.gauge(
+        "spiwakawaka.users.total",
+        "有効なユーザーの数"
+      )(q(sql"select count(*) from app_user where not disabled and idp_revoked_at is null")),
       Metrics.gauge(
         "spiwakawaka.users.active_24h",
         "24時間以内にログインしたユーザーの数"

@@ -34,7 +34,7 @@ final class AuditStore(xa: Transactor[IO]) extends TxStore(xa) {
     tx(sql"delete from audit_log where at < now() - make_interval(days => $days)".update.run)
 
   def stats: IO[StatsDto] = tx(
-    sql"""select (select count(*)::int from app_user where not disabled), (select count(*)::int from namespace),
+    sql"""select (select count(*)::int from app_user where not disabled and idp_revoked_at is null), (select count(*)::int from namespace),
                  (select count(*)::int from repo), (select coalesce(sum(size_bytes), 0)::bigint from repo),
                  (select count(*)::int from pull_request where state = 'open'),
                  (select count(*)::int from runner where not disabled and last_seen_at > now() - interval '2 minutes'),

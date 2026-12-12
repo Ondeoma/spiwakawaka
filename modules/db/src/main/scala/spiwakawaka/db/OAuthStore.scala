@@ -15,8 +15,7 @@ final class OAuthStore(xa: Transactor[IO]) extends sbirds.oauth.OAuthKeyStore(xa
     if emails.isEmpty then IO.pure(Nil)
     else
       tx(
-        sql"""select id, name, email from app_user where not disabled and lower(email) = any(${emails.toArray})""".query[
-          (UUID, String, String)
-        ].to[List]
+        (fr"select id, name, email from app_user u where" ++ UserStore.usable("u") ++
+          fr"and lower(email) = any(${emails.toArray})").query[(UUID, String, String)].to[List]
       )
 }
