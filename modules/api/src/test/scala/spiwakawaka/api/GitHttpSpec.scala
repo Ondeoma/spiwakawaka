@@ -942,4 +942,129 @@ class GitHttpSpec extends DbSuite {
       } yield ()
     }
   }
+
+  /** 前の形（v1: AAD なし、鍵は SHA-256(salt + APP_SECRET)）の暗号文を作る（書き直しの確かめ用）. */
+  private def v1(plain: String): String = {
+    val key = java.security.MessageDigest.getInstance("SHA-256")
+      .digest((Secrets.Salt + "test-secret-0123456789-abcdefghijklmn").getBytes("UTF-8"))
+    val iv = new Array[Byte](12)
+    new java.security.SecureRandom().nextBytes(iv)
+    val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+    c.init(
+      javax.crypto.Cipher.ENCRYPT_MODE,
+      new javax.crypto.spec.SecretKeySpec(key, "AES"),
+      new javax.crypto.spec.GCMParameterSpec(128, iv)
+    )
+    "v1:" + java.util.Base64.getEncoder.encodeToString(iv ++ c.doFinal(plain.getBytes("UTF-8")))
+  }
+
+  withDb("秘密の値: stui の URL は暗号化して伏せ、伏せたまま保存すると今の URL のまま. 前の形・平文の行は起動の書き直しで v2 になる") { xa =>
+    import doobie.implicits.*
+    import doobie.postgres.implicits.*
+    import sbirds.http.SecretRewrap
+    (ApiTestEnv.resource(xa), EmberClientBuilder.default[IO].build).tupled.use { (env, http) =>
+      val box = env.w.box
+      val stuiUrl = "https://stui.example.com/api/hooks/in/secret-token-wxyz"
+      def row(id: java.util.UUID) =
+        sql"select url, url_enc, secret_enc from webhook where id = $id".query[(
+          Option[String],
+          Option[String],
+          Option[String]
+        )]
+          .unique.transact(xa)
+      // 起動のときの書き直しの対象の列すべて（plains の暗号文の列も）
+      def rewrapAll = (Secrets.columns ++ Secrets.plains.map(_.column)).traverse(SecretRewrap.column(
+        xa,
+        box,
+        _
+      )).map(_.reduce(_ + _))
+      for {
+        owner <- user(xa, "Owner")
+        r <- repo(xa, owner)
+        t <- ApiTestEnv.token(xa, owner)
+        hooks = s"/api/repos/${r.fullName}/hooks"
+        // stui の URL は、作ったときの応答・一覧でホストと末尾 4 文字だけ. DB には平文で残らない
+        h <- ok[WebhookDto](http, env, t, Method.POST, hooks, j(WebhookReq("stui", stuiUrl, None, List("push"), None)))
+        _ = assertEquals(h.url, "https://stui.example.com/…wxyz")
+        list <- ok[List[WebhookDto]](http, env, t, Method.GET, hooks)
+        _ = assertEquals(list.map(_.url), List("https://stui.example.com/…wxyz"))
+        (u, enc, _) <- row(h.id)
+        _ = assertEquals(u, None)
+        _ = assert(enc.exists(_.startsWith(box.currentPrefix)), enc)
+        _ = assertEquals(enc.flatMap(box.decrypt(_, Secrets.webhookUrl(h.id))), Some(stuiUrl))
+        // 別の行の文脈では開けない
+        _ = assertEquals(enc.flatMap(box.decrypt(_, Secrets.webhookUrl(java.util.UUID.randomUUID()))), None)
+        // 伏せた URL のまま保存すると、今の URL のまま. 新しい URL を入れれば変わる
+        _ <- ok[WebhookDto](
+          http,
+          env,
+          t,
+          Method.PUT,
+          s"$hooks/${h.id}",
+          j(WebhookReq("stui", h.url, None, List("push", "ci"), None))
+        )
+        (_, kept, _) <- row(h.id)
+        _ = assertEquals(kept.flatMap(box.decrypt(_, Secrets.webhookUrl(h.id))), Some(stuiUrl))
+        h2 <- ok[WebhookDto](
+          http,
+          env,
+          t,
+          Method.PUT,
+          s"$hooks/${h.id}",
+          j(WebhookReq("stui", "https://stui.example.com/api/hooks/in/new-abcd", None, List("push"), None))
+        )
+        _ = assertEquals(h2.url, "https://stui.example.com/…abcd")
+        // 任意の URL の Webhook は今のまま（伏せない. 署名の秘密は暗号化して「あり」だけを返す）
+        w <- ok[WebhookDto](
+          http,
+          env,
+          t,
+          Method.POST,
+          hooks,
+          j(WebhookReq("webhook", "https://hooks.example.com/a", Some("hook-secret"), List("push"), None))
+        )
+        _ = assertEquals((w.url, w.hasSecret), ("https://hooks.example.com/a", true))
+        (wu, _, ws) <- row(w.id)
+        _ = assertEquals(wu, Some("https://hooks.example.com/a"))
+        _ = assertEquals(ws.flatMap(box.decrypt(_, Secrets.webhookSecret(w.id))), Some("hook-secret"))
+        // 前の形: 平文の stui の URL・v1 の秘密・ミラーのトークン・CI のシークレット
+        old = java.util.UUID.randomUUID()
+        _ <- sql"""insert into webhook (id, repo_id, kind, url, secret_enc, events)
+                   values ($old, ${r.id}, 'stui', 'https://stui.example.com/old-0001', ${v1(
+            "old-secret"
+          )}, array['push'])"""
+          .update.run.transact(xa)
+        _ <-
+          sql"insert into repo_secret (repo_id, name, value_enc) values (${r.id}, 'DEPLOY_KEY', ${v1("deploy-value")})"
+            .update.run.transact(xa)
+        _ <-
+          sql"insert into repo_mirror (repo_id, url, secret_enc) values (${r.id}, 'https://git.example.com/a.git', ${v1("mirror-token")})"
+            .update.run.transact(xa)
+        // 移す前も、平文の URL を読める（一覧では伏せる）
+        before <- ok[List[WebhookDto]](http, env, t, Method.GET, hooks)
+        _ = assert(before.exists(_.url == "https://stui.example.com/…0001"), before)
+        moved <- Secrets.plains.traverse(SecretRewrap.plain(xa, box, _)).map(_.reduce(_ + _))
+        _ = assert(moved.done >= 1, moved)
+        rw <- rewrapAll
+        _ = assert(rw.done >= 3, rw)
+        (ou, oenc, osec) <- row(old)
+        _ = assertEquals(ou, None)
+        _ = assert(List(oenc, osec).flatten.forall(_.startsWith(box.currentPrefix)), (oenc, osec))
+        _ =
+          assertEquals(oenc.flatMap(box.decrypt(_, Secrets.webhookUrl(old))), Some("https://stui.example.com/old-0001"))
+        _ = assertEquals(osec.flatMap(box.decrypt(_, Secrets.webhookSecret(old))), Some("old-secret"))
+        sv <- env.w.ciStore.secretValues(r.id, List("DEPLOY_KEY"))
+        _ = assertEquals(
+          sv.get("DEPLOY_KEY").flatMap(box.decrypt(_, Secrets.repoSecret(r.id, "DEPLOY_KEY"))),
+          Some("deploy-value")
+        )
+        mt <- sql"select secret_enc from repo_mirror where repo_id = ${r.id}".query[String].unique.transact(xa)
+        _ = assertEquals(box.decrypt(mt, Secrets.mirrorToken(r.id)), Some("mirror-token"))
+        // もう一度動かしても、書き直したものは対象にならない
+        again <- rewrapAll
+        _ = assertEquals(again.done, 0)
+        _ <- sql"delete from repo_mirror where repo_id = ${r.id}".update.run.transact(xa)
+      } yield ()
+    }
+  }
 }

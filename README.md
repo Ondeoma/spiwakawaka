@@ -94,7 +94,8 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `OIDC_GROUPS_CLAIM` | 所属グループのクレーム名（既定 `groups`） |
 | `ADMIN_GROUPS` | システム管理者にするグループ（カンマ区切り） |
 | `CREATOR_GROUPS` | 名前空間を作れるグループ（カンマ区切り。未設定なら全員） |
-| `APP_SECRET` | 16文字以上の秘密の値（シークレットの暗号化など） |
+| `APP_SECRET` | 32 文字以上の秘密の値（CI のシークレット・ミラーのトークン・Webhook の秘密と stui の URL の暗号化など。全ノードで同じ値にする） |
+| `APP_SECRET_PREVIOUS` | 前の `APP_SECRET`（カンマ区切りで複数可）。`APP_SECRET` を入れ替えるときだけ入れる。起動のときに保存した秘密を今の鍵に書き直す（ログの `[secret-rewrap]`）ので、済んだら外す |
 | `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_REGION` / `S3_PATH_STYLE` | Git の中身・リリースの添付・パッケージの保存先（必須） |
 | `CLAMAV` / `CLAMAV_ON_FAIL` / `CLAMAV_MAX_MB` | 保存の前のウイルスチェック（clamd の `host:port`。未設定なら調べない）。対象はリリースの添付・アバター（LFS・OCI・パッケージ・CI の成果物は調べない）。ウイルスなら保存しない（SBL-1101）。clamd につながらないときは `reject`（既定。SBL-9501 で断る）か `allow`（調べずに保存）。`CLAMAV_MAX_MB`（既定 100）より大きいものは調べない |
 | `GIT_CACHE_DIR` / `GIT_CACHE_MB` | pack の手元のキャッシュ（既定 4096 MB。消えても S3 から読み直す） |

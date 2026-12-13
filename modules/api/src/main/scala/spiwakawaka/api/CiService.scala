@@ -170,7 +170,9 @@ final class CiService(ci: CiStore,
             ci.setStatus(r.id, x.sha, x.scope, context(x), "running", "実行しています", Some(link(r, x)))
           )
         } yield repo.map { r =>
-          val plain = secrets.view.mapValues(box.decrypt).collect { case (k, Some(v)) => k -> v }.toMap
+          val plain = secrets.view.map((k, v) => k -> box.decrypt(v, Secrets.repoSecret(c.repoId, k))).collect {
+            case (k, Some(v)) => k -> v
+          }.toMap
           val builtin = Map(
             "CI" -> "true",
             "SPW_REPO" -> r.fullName,

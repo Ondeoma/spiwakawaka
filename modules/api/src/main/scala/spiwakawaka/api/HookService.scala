@@ -49,7 +49,7 @@ final class HookService(hooks: HookStore, box: SecretBox, client: Client[IO], cf
 
   private def send(h: HookRow, event: String, payload: Json, id: java.util.UUID): IO[(Option[Int], String)] = {
     val bytes = payload.noSpaces.getBytes("UTF-8")
-    val sig = h.secretEnc.flatMap(box.decrypt).map(Crypto.hmacHex(_, bytes))
+    val sig = h.secretEnc.flatMap(box.decrypt(_, Secrets.webhookSecret(h.id))).map(Crypto.hmacHex(_, bytes))
     val headers = List[Header.ToRaw](
       "X-Forgejo-Event" -> event,
       "X-Gitea-Event" -> event,
@@ -59,7 +59,7 @@ final class HookService(hooks: HookStore, box: SecretBox, client: Client[IO], cf
     ) ++ sig.toList.flatMap(s =>
       List[Header.ToRaw]("X-Forgejo-Signature" -> s, "X-Gitea-Signature" -> s, "X-Hub-Signature-256" -> s"sha256=$s")
     )
-    Uri.fromString(h.url) match {
+    Uri.fromString(box.reveal(h.urlEnc, h.url, Secrets.webhookUrl(h.id)).getOrElse("")) match {
       case Left(e) => IO.pure((None, s"URL が正しくありません: ${e.message}"))
       case Right(uri) =>
         val req = Request[IO](Method.POST, uri).withEntity(payload).putHeaders(headers*)

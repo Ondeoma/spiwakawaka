@@ -66,7 +66,7 @@ final class MirrorService(mirrors: MirrorStore,
             c.repo.id,
             url,
             req.username.map(_.trim).filter(_.nonEmpty),
-            token.map(box.encrypt),
+            token.map(box.encrypt(_, Secrets.mirrorToken(c.repo.id))),
             // 保存済みのトークンは、同じ URL のときだけ使い続ける（別の接続先に送らない）
             token.isEmpty && old.exists(_.url == url),
             interval,
@@ -127,7 +127,7 @@ final class MirrorService(mirrors: MirrorStore,
           case Left(_) =>
             IO.realTimeInstant.flatMap(now => mirrors.finish(repoId, Some("その接続先からは取り込めません"), next(now, false)))
           case Right(_) =>
-            val token = m.secretEnc.flatMap(box.decrypt)
+            val token = m.secretEnc.flatMap(box.decrypt(_, Secrets.mirrorToken(repoId)))
             // 1 回だけの取り込みで Git を取り終えた後は、Git LFS のファイルだけを取り直す（その後に push されたブランチを上書きしない）
             val lfsOnly = m.intervalMinutes.isEmpty && m.lastSyncedAt.isDefined
             keepLease(repoId).background.surround(http.use(client =>

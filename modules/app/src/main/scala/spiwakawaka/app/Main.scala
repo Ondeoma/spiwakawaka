@@ -127,6 +127,8 @@ object Main extends IOApp.Simple {
           // IdP（sruru）との 1 日 1 回の照らし合わせ（知らせの取りこぼしの保険. OIDC を使うときだけ. 全ノードで 1 つだけ）
           UserReconciler.optional(oidc, http, lock, w.idpEvents)(w.users.idpSubs)
         _ <- loops.traverse_(_.background)
+        // 平文の秘密を暗号化して移し、保存した秘密を今の鍵の v2 に書き直す（JobLock で 1 台だけ）
+        _ <- spiwakawaka.api.Secrets.run(xa, lock, w.box).background
         // ロードバランサー用のヘルスチェック。DB（プライマリ）に書けない状態なら 503
         health = Health.routes(
           Database.isPrimary(xa),

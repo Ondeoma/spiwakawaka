@@ -143,7 +143,7 @@ final class CiRoutes(ci: CiStore,
       body[SecretReq](req)(r =>
         if !SecretName.matches(r.name) || r.name.startsWith("SPW_") then err(ErrorCode.SecretNameInvalid)
         else
-          ci.putSecret(c.repo.id, r.name, box.encrypt(r.value)) *>
+          ci.putSecret(c.repo.id, r.name, box.encrypt(r.value, Secrets.repoSecret(c.repo.id, r.name))) *>
             audit.by(
               c.actor,
               "secret.put",

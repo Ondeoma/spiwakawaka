@@ -301,6 +301,13 @@ jobs:
 
 Webhook・stui への送信は、送信待ちの表（`sbirds.db.Outbox`）に入れてから送ります（失敗したら間隔を空けてやり直す）。
 
+秘密の値（Webhook の署名の秘密・stui の受信 Webhook の URL・ミラーのトークン・CI のシークレット）は、`APP_SECRET` の鍵で暗号化して DB に持ちます
+（sbirds-lib の `SecretBox` の v2。表・列・行の鍵を文脈にするので、別の行・列に写した暗号文は開けない。文脈と列は `Secrets`）。
+
+- stui の受信 Webhook は URL そのものが鍵なので、一覧・操作の記録ではホストと末尾 4 文字だけに伏せます。伏せた URL のまま保存したら、今の送り先のままにします。
+- 起動のときに 1 台だけが、平文の stui の URL を暗号化して移し、前の形（v1）・前の鍵（`APP_SECRET_PREVIOUS`）の値を今の鍵の v2 に書き直します。
+- ミラーの URL には資格情報を入れさせない（`user:token@` を断る。トークンは別の欄で暗号化して持つ）ので、URL は暗号化しません。
+
 ### 取り込み・ミラー
 
 - リポジトリを作るときに `importFrom {url, username?, token?, intervalMinutes?}` を付けると、外部のリポジトリ（HTTP(S) の Smart HTTP）からブランチとタグを取り込みます。作成の画面と、設定の「一般」から指定できます。

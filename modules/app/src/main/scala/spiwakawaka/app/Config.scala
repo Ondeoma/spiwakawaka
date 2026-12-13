@@ -4,7 +4,7 @@ import sbirds.http.Env.*
 import sbirds.db.*
 import cats.effect.*
 import spiwakawaka.api.*
-import sbirds.auth.OidcConfig
+import sbirds.auth.{OidcConfig, SecretBox}
 import sbirds.net.NetGuard
 import sbirds.storage.S3Config
 
@@ -32,11 +32,11 @@ object Config {
         case _ => Left("OIDC_ISSUER・OIDC_CLIENT_ID・OIDC_CLIENT_SECRET を設定してください（開発中は DEV_LOGIN=true で省略できます）")
       }
       secret <- opt("APP_SECRET") match {
-        case Some(s) if s.length >= 16 => Right(s)
-        case Some(_) => Left("APP_SECRET は16文字以上にしてください")
+        case Some(s) => SecretBox.checkSecret(s)
         // 固定の値は、開発用のログインで OIDC も https もないときだけ（本番の設定の誤りで使われないように）
-        case None if devLogin && oidc.isEmpty && !pub.startsWith("https://") => Right("spiwakawaka-development-secret")
-        case None => Left("APP_SECRET（16文字以上の秘密の値）を設定してください")
+        case None if devLogin && oidc.isEmpty && !pub.startsWith("https://") =>
+          Right("spiwakawaka-development-secret-0123456789")
+        case None => Left(s"APP_SECRET（${SecretBox.MinSecretLength} 文字以上の秘密の値）を設定してください")
       }
       s3 <- opt("S3_ENDPOINT").toRight("S3_ENDPOINT（Git の中身・リリースのファイルの保存先）を設定してください")
       hookPolicy <- NetGuard.Policy.allowList(
@@ -56,6 +56,7 @@ object Config {
         cookieSecure = pub.startsWith("https://"),
         publicUrl = pub,
         appSecret = secret,
+        appSecretPrevious = SecretBox.previous(opt("APP_SECRET_PREVIOUS")),
         gitUrl = opt("GIT_URL").getOrElse(pub).stripSuffix("/"),
         creatorGroups = list("CREATOR_GROUPS").toSet,
         devLogin = devLogin,

@@ -51,7 +51,7 @@ final class Wiring(xa: Transactor[IO],
   val ciFileStore = new CiFileStore(xa)
   val lfsStore = new LfsStore(xa)
 
-  val box = new SecretBox(cfg.appSecret, "spiwakawaka-secret-box:")
+  val box = Secrets.box(cfg.appSecret, cfg.appSecretPrevious)
   val sessions = new SessionAuth(users, ciStore, cfg)
   val access = new RepoAccess(repos)
   val payloads = new Payloads(cfg)

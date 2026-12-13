@@ -45,7 +45,7 @@ object ApiTestEnv {
         Set.empty,
         cookieSecure = false,
         publicUrl = url,
-        appSecret = "test-secret-0123456789",
+        appSecret = "test-secret-0123456789-abcdefghijklmn",
         devLogin = true,
         taskKeyPrefixes = Nil,
         // Git LFS の容量の上限を確かめられるよう小さくする
