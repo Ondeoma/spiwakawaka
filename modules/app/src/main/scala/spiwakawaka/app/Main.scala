@@ -338,7 +338,6 @@ object Main extends IOApp.Simple {
   private val headerPolicy = SecurityHeaders.Policy(
     frameOptions = Some("SAMEORIGIN"),
     referrer = Some("same-origin"),
-    csp = Some("frame-ancestors 'self'; base-uri 'self'; object-src 'none'"),
-    keepExisting = true
+    csp = Some("frame-ancestors 'self'; base-uri 'self'; object-src 'none'")
   )
 }

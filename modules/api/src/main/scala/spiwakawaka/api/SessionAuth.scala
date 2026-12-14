@@ -95,7 +95,7 @@ final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig) {
    * この画面から送られた要求か（Cookie のセッションでの更新系の要求に使う CSRF の対策）。
    * SameSite=Lax の Cookie は同じサイトの別のサブドメインからの送信を防げないため、Sec-Fetch-Site（なければ Origin・Referer）で確かめる。
    */
-  private val csrf = Csrf.Policy(cfg.publicUrl).copy(trustFetchSite = true, safeMethods = Csrf.SafeWithOptions)
+  private val csrf = Csrf.Policy(cfg.publicUrl).copy(trustFetchSite = true)
 
   def sameOrigin(req: Request[IO]): Boolean = Csrf.fromOwnScreen(req, csrf)
 
