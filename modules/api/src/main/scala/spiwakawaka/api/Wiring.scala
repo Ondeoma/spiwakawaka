@@ -140,10 +140,13 @@ final class Wiring(xa: Transactor[IO],
       new NpmRoutes(packages, usage, cfg, sessions).routes <+>
       new OciRoutes(packages, blobs, cfg, sessions).routes
 
+  /** clone・fetch をノードごとに同時に流す数の上限. */
+  val gitUploads = new Gate(cfg.maxGitUploads)
+
   val gitRoutes: HttpRoutes[IO] = {
     val auth = new GitAuth(access, sessions)
     new LfsRoutes(auth, lfsStore, lfsObjects, blobs, cfg).routes <+>
-      new GitHttpRoutes(auth, repos, git, push, maxPushBytes).routes
+      new GitHttpRoutes(auth, repos, git, push, maxPushBytes, gitUploads).routes
   }
 }
 

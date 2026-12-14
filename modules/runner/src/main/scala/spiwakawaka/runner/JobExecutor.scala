@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import org.typelevel.log4cats.Logger
-import spiwakawaka.shared.JobAssignmentDto
+import spiwakawaka.shared.{JobAssignmentDto, RunnerProtocol}
 
 import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.{Files, Path}
@@ -56,9 +56,15 @@ final class JobExecutor(cfg: RunnerConfig, runnerId: java.util.UUID, client: Run
     go(0) *> log.info(s"ジョブ ${a.repo} ${a.name}（${a.jobId}）: $state")
   }
 
+  /** サーバーが渡さなかったシークレット（プルリクエスト・使えるブランチ・タグに合わない）を知らせる。 */
+  private def withheld(a: JobAssignmentDto, sink: LogSink): IO[Unit] =
+    a.env.get(RunnerProtocol.WithheldSecretsEnv).filter(_.nonEmpty).traverse_(names =>
+      sink.line(s"==> 次のシークレットは、この実行（${a.event} ${a.ref}）では使えないため渡していません: $names")
+    )
+
   /** ソースを取得し、ステップのスクリプトを書く。 */
   private def prepare(a: JobAssignmentDto, dir: Path, sink: LogSink): IO[Unit] =
-    sink.line(s"==> ソースを取得します: ${a.repo} ${a.ref}（${a.sha.take(12)}）") *> IO.blocking {
+    withheld(a, sink) *> sink.line(s"==> ソースを取得します: ${a.repo} ${a.ref}（${a.sha.take(12)}）") *> IO.blocking {
       // 作業ディレクトリはランナーだけが入れる（シークレットを含む env.sh を置くため）。中の /spw はコンテナの利用者が読む
       Files.createDirectories(dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
       Files.createDirectories(dir.resolve("scripts"))

@@ -49,7 +49,7 @@ final class ProtectionRoutes(repos: RepoStore,
     inRepo(req, ns, name, Role.Admin)(c =>
       body[ProtectedBranchReq](req) { r =>
         val pattern = r.pattern.trim
-        if pattern.isEmpty || !Names.validRefName(pattern.replace("*", "x").replace("?", "x")) then
+        if !Glob.valid(pattern) then
           err(ErrorCode.ProtectionPatternInvalid)
         else {
           val p = ProtectedBranch(

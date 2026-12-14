@@ -28,6 +28,9 @@ final case class ClaimedJob(jobId: UUID,
                             ref: String,
                             sha: String)
 
+/** シークレットの行（値は暗号化したまま）。refs は使えるブランチ・タグのパターン（spiwakawaka.core.SecretRefs）。 */
+final case class SecretRow(name: String, valueEnc: String, refs: List[String])
+
 /** 実行の行。 */
 final case class RunRow(id: UUID,
                         repoId: UUID,
@@ -334,22 +337,38 @@ final class CiStore(xa: Transactor[IO]) extends TxStore(xa) {
   // ---------------------------------------------------------------- シークレット
 
   def secrets(repoId: UUID): IO[List[SecretDto]] =
-    tx(sql"select name, updated_at from repo_secret where repo_id = $repoId order by name".query[SecretDto].to[List])
+    tx(sql"select name, updated_at, refs from repo_secret where repo_id = $repoId order by name".query[
+      SecretDto
+    ].to[List])
 
-  def putSecret(repoId: UUID, name: String, enc: String): IO[Unit] = tx(
-    sql"""insert into repo_secret (repo_id, name, value_enc) values ($repoId, $name, $enc)
-          on conflict (repo_id, name) do update set value_enc = excluded.value_enc, updated_at = now()""".update.run.void
+  /**
+   * 値（暗号化したもの）と使えるブランチ・タグのパターンを置く。None のものは今のまま（新しい名前ならパターンは空）。
+   * 値が無く、その名前のシークレットも無ければ false。
+   */
+  def putSecret(repoId: UUID, name: String, enc: Option[String], refs: Option[List[String]]): IO[Boolean] = tx(
+    enc match {
+      case Some(e) =>
+        sql"""insert into repo_secret (repo_id, name, value_enc, refs) values ($repoId, $name, $e, ${refs.getOrElse(
+            Nil
+          ).toArray})
+              on conflict (repo_id, name) do update set value_enc = excluded.value_enc, updated_at = now(),
+                refs = coalesce(${refs.map(_.toArray)}, repo_secret.refs)""".update.run.map(_ > 0)
+      case None =>
+        sql"""update repo_secret set refs = coalesce(${refs.map(_.toArray)}, refs), updated_at = now()
+              where repo_id = $repoId and name = $name""".update.run.map(_ > 0)
+    }
   )
 
   def deleteSecret(repoId: UUID, name: String): IO[Boolean] =
     tx(sql"delete from repo_secret where repo_id = $repoId and name = $name".update.run.map(_ > 0))
 
-  def secretValues(repoId: UUID, names: List[String]): IO[Map[String, String]] =
-    names.toNel.fold(IO.pure(Map.empty[String, String]))(ns =>
+  /** 名前の挙がったシークレットの、暗号化した値と使えるブランチ・タグのパターン。 */
+  def secretValues(repoId: UUID, names: List[String]): IO[List[SecretRow]] =
+    names.toNel.fold(IO.pure(List.empty[SecretRow]))(ns =>
       tx(
-        (fr"select name, value_enc from repo_secret where repo_id = $repoId and" ++ Fragments.in(fr"name", ns))
-          .query[(String, String)].to[List]
-      ).map(_.toMap)
+        (fr"select name, value_enc, refs from repo_secret where repo_id = $repoId and" ++ Fragments.in(fr"name", ns))
+          .query[SecretRow].to[List]
+      )
     )
 
   // ---------------------------------------------------------------- コミットの状態

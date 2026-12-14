@@ -4,7 +4,7 @@ import cats.effect.*
 import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
-import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.{Constants, ObjectId}
 import sbirds.auth.{Crypto, SecretBox}
 import sbirds.observe.{Log, Metrics}
 import spiwakawaka.auth.JobTokens
@@ -163,16 +163,17 @@ final class CiService(ci: CiStore,
       case Some(c) =>
         for {
           repo <- repos.repoById(c.repoId)
-          // プルリクエストのジョブには渡さない（PR の側のコードが動くので、レビューを通っていない変更から値を読み出させない）
-          secrets <- ci.secretValues(c.repoId, if c.event == "pull_request" then Nil else c.spec.secrets)
+          rows <- ci.secretValues(c.repoId, c.spec.secrets)
+          (secrets, withheld) <- passable(c, rows)
           run <- ci.run(c.runId)
           _ <- (repo, run).tupled.traverse_((r, x) =>
             ci.setStatus(r.id, x.sha, x.scope, context(x), "running", "実行しています", Some(link(r, x)))
           )
         } yield repo.map { r =>
-          val plain = secrets.view.map((k, v) => k -> box.decrypt(v, Secrets.repoSecret(c.repoId, k))).collect {
-            case (k, Some(v)) => k -> v
-          }.toMap
+          val plain =
+            secrets.view.map(s => s.name -> box.decrypt(s.valueEnc, Secrets.repoSecret(c.repoId, s.name))).collect {
+              case (k, Some(v)) => k -> v
+            }.toMap
           val builtin = Map(
             "CI" -> "true",
             "SPW_REPO" -> r.fullName,
@@ -183,7 +184,9 @@ final class CiService(ci: CiStore,
             "SPW_JOB" -> c.name,
             "SPW_SERVER_URL" -> cfg.base,
             "SPW_API_URL" -> s"${cfg.base}/api/repos/${r.fullName}",
-            "SPW_PACKAGES_URL" -> s"${cfg.base}/api/packages/${r.namespace}"
+            "SPW_PACKAGES_URL" -> s"${cfg.base}/api/packages/${r.namespace}",
+            // 渡さなかったシークレットの名前（値は出さない. ランナーがログの始めに知らせる）
+            RunnerProtocol.WithheldSecretsEnv -> withheld.mkString(",")
           )
           JobAssignmentDto(
             c.jobId,
@@ -206,6 +209,41 @@ final class CiService(ci: CiStore,
           )
         }
     }
+  }
+
+  /**
+   * ジョブに渡すシークレットと、渡さない名前。
+   * プルリクエストのジョブには何も渡さない（PR の側のコードが動くので、レビューを通っていない変更から値を読み出させない）。
+   * 使えるブランチ・タグのパターンがあるものは、実行の ref がパターンに合うときだけ渡す。
+   */
+  private[api] def passable(c: ClaimedJob, rows: List[SecretRow]): IO[(List[SecretRow], List[String])] =
+    if c.event == "pull_request" then IO.pure((Nil, rows.map(_.name).sorted))
+    else if rows.forall(_.refs.isEmpty) then IO.pure((rows, Nil))
+    else
+      runRef(c).map { ref =>
+        val (ok, no) = rows.partition(s => SecretRefs.allows(s.refs, ref))
+        (ok, no.map(_.name).sorted)
+      }
+
+  /**
+   * 実行の完全な参照名（refs/heads/…・refs/tags/…）。push・タグ・定期実行は起動したときの ref。
+   * 手動の実行は名前（コミット・タグ・ブランチのどれでもよい）で指定するので、その名前のブランチの先頭から辿れるコミットならブランチ、
+   * 同じ名前のタグが指すコミットならタグとする（ブランチと同じ名前のタグを作って、ブランチ向けのシークレットを受け取らせない）。
+   * どちらでもなければ None（パターンのあるシークレットは渡さない）。
+   */
+  private def runRef(c: ClaimedJob): IO[Option[String]] = c.event match {
+    case "push" | "schedule" => IO.pure(Some(Constants.R_HEADS + c.ref))
+    case "tag" => IO.pure(Some(Constants.R_TAGS + c.ref))
+    case "manual" =>
+      git.withRepo(c.repoId) { r =>
+        val sha = ObjectId.fromString(c.sha)
+        def peeled(name: String) =
+          Option(r.exactRef(name)).map(x => Option(r.getRefDatabase.peel(x).getPeeledObjectId).getOrElse(x.getObjectId))
+        val onBranch = peeled(Constants.R_HEADS + c.ref).exists(tip => GitRead.isAncestor(r, sha, tip))
+        val onTag = peeled(Constants.R_TAGS + c.ref).contains(sha)
+        if onBranch then Some(Constants.R_HEADS + c.ref) else Option.when(onTag)(Constants.R_TAGS + c.ref)
+      }.handleError(_ => None)
+    case _ => IO.pure(None)
   }
 
   /** ジョブが終わった（実行も終わったら、結果を知らせる）。 */

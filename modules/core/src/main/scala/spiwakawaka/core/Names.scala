@@ -59,6 +59,10 @@ object Glob {
   /** パターンの長さの上限（これより長いものは何にも合わない）。 */
   val MaxLength = 256
 
+  /** ブランチ名のパターンとして正しいか（* と ? を除けば正しい参照の名前。保護ブランチ・シークレットの範囲で使う）。 */
+  def valid(pattern: String): Boolean =
+    pattern.length <= MaxLength && Names.validRefName(pattern.replace("*", "x").replace("?", "x"))
+
   private enum Tok {
     case Any, AnyDeep, One
     case Lit(c: Char)

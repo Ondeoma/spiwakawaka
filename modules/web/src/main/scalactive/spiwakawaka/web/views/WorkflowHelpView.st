@@ -243,7 +243,8 @@ val conds: List[(String, String)] = List(
         <tr><th>steps</th><td><b>必須</b>。上から順に動かすコマンド（<a href="#steps">下の説明</a>）</td></tr>
         <tr><th>env</th><td>環境変数（<code>名前: 値</code>）</td></tr>
         <tr><th>secrets</th><td>リポジトリの設定の「シークレット」から、環境変数として渡す名前のリスト。値はログで <code>***</code> に伏せます。
-          <b>プルリクエストのジョブには渡しません</b></td></tr>
+          <b>プルリクエストのジョブには渡しません</b>。シークレットに「使えるブランチ・タグ」を設定していれば、合う ref の実行にだけ渡します
+          （渡さなかった名前はログの始めと <code>SPW_SECRETS_WITHHELD</code> で分かります）</td></tr>
         <tr><th>needs</th><td>先に成功している必要のあるジョブの名前のリスト。循環はできません</td></tr>
         <tr><th>if</th><td>このきっかけのときだけ動かす（<a href="#if">下の説明</a>）</td></tr>
         <tr><th>timeout</th><td>打ち切るまでの分。既定 60、1〜360</td></tr>

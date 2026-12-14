@@ -21,7 +21,15 @@ import scala.jdk.CollectionConverters.*
  * Git の Smart HTTP（clone・fetch・push）。/<名前空間>/<リポジトリ>.git/ の下。
  * 読み取りは公開範囲とメンバーで決め、push は書き込みの権限と保護ブランチで確かめる。プロトコル v2 にも対応する。
  */
-final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushService, maxPackBytes: Long) {
+/**
+ * uploads は clone・fetch（git-upload-pack）を、ノードごとに同時に流す数の上限（応答を流し終える・切れるまで数える）。
+ */
+final class GitHttpRoutes(auth: GitAuth,
+                          repos: RepoStore,
+                          git: Git,
+                          push: PushService,
+                          maxPackBytes: Long,
+                          uploads: Gate) {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / ns / repo / "info" / "refs" if req.params.contains("service") =>
@@ -67,28 +75,39 @@ final class GitHttpRoutes(auth: GitAuth, repos: RepoStore, git: Git, push: PushS
 
   private def service(req: Request[IO], ns: String, name: String, upload: Boolean): IO[Response[IO]] =
     authorize(req, ns, name, upload) { c =>
-      val changes = Ref.unsafe[IO, List[RefChange]](Nil)
-      val body = fs2.io.readOutputStream[IO](64 * 1024) { out =>
-        fs2.io.toInputStreamResource(req.body).use { raw =>
-          if upload then
-            IO.blocking(git.use(c.repo.id)(r =>
-              uploadPack(
-                r,
-                req
-              ).upload(GitHttpRoutes.Bounded(input(req, raw), GitHttpRoutes.MaxUploadRequest), out, null)
-            ))
-          else
-            repos.protections(c.repo.id).flatMap { ps =>
-              IO.blocking(git.use(c.repo.id)(r => receive(r, c, ps, input(req, raw), out)))
-            }.flatMap(done => changes.set(done))
-        }.onError(e => Log.report(ErrorCode.GitServiceFailed, s"${c.repo.fullName}: ${e.getMessage}", e))
-      }.onFinalize(
-        // 応答を返し終えてから、push の後の処理を行う（クライアントを待たせない）
-        changes.get.flatMap(ch => afterPush(c, ch).start.void.whenA(ch.nonEmpty))
-      )
-      Metrics.count("spiwakawaka.git.requests", "service" -> (if upload then "upload" else "receive")) *>
-        IO.pure(gitResponse(body, s"application/x-${if upload then UploadPack else ReceivePack}-result"))
+      if upload then uploads.streaming(uploadBusy(c))(run(req, c, upload)) else run(req, c, upload)
     }
+
+  /** clone・fetch の枠が無い. Git のクライアントには HTTP 429（Retry-After 付き）として見える. */
+  private def uploadBusy(c: RepoCtx): IO[Response[IO]] =
+    Log.report(ErrorCode.GitUploadBusy, c.repo.fullName) *>
+      Metrics.count("spiwakawaka.git.busy") *>
+      text(Status.TooManyRequests, s"${ErrorCode.GitUploadBusy.message}（${ErrorCode.GitUploadBusy.code}）")
+        .map(_.putHeaders("Retry-After" -> "10"))
+
+  private def run(req: Request[IO], c: RepoCtx, upload: Boolean): IO[Response[IO]] = {
+    val changes = Ref.unsafe[IO, List[RefChange]](Nil)
+    val body = fs2.io.readOutputStream[IO](64 * 1024) { out =>
+      fs2.io.toInputStreamResource(req.body).use { raw =>
+        if upload then
+          IO.blocking(git.use(c.repo.id)(r =>
+            uploadPack(
+              r,
+              req
+            ).upload(GitHttpRoutes.Bounded(input(req, raw), GitHttpRoutes.MaxUploadRequest), out, null)
+          ))
+        else
+          repos.protections(c.repo.id).flatMap { ps =>
+            IO.blocking(git.use(c.repo.id)(r => receive(r, c, ps, input(req, raw), out)))
+          }.flatMap(done => changes.set(done))
+      }.onError(e => Log.report(ErrorCode.GitServiceFailed, s"${c.repo.fullName}: ${e.getMessage}", e))
+    }.onFinalize(
+      // 応答を返し終えてから、push の後の処理を行う（クライアントを待たせない）
+      changes.get.flatMap(ch => afterPush(c, ch).start.void.whenA(ch.nonEmpty))
+    )
+    Metrics.count("spiwakawaka.git.requests", "service" -> (if upload then "upload" else "receive")) *>
+      IO.pure(gitResponse(body, s"application/x-${if upload then UploadPack else ReceivePack}-result"))
+  }
 
   private def input(req: Request[IO], raw: InputStream): InputStream =
     if req.headers.get(org.typelevel.ci.CIString("Content-Encoding")).exists(_.head.value.equalsIgnoreCase("gzip")) then

@@ -57,6 +57,9 @@ final case class JobResultReq(state: String, exitCode: Option[Int]) derives Enco
 
 object RunnerProtocol {
 
+  /** ジョブに渡さなかったシークレットの名前（カンマ区切り. 値は入れない）を入れる環境変数。 */
+  val WithheldSecretsEnv = "SPW_SECRETS_WITHHELD"
+
   /** 戻したキャッシュの鍵（同じ鍵なら、ジョブの後に保存し直さない）。 */
   val CacheKeyHeader = "X-Spw-Cache-Key"
 }

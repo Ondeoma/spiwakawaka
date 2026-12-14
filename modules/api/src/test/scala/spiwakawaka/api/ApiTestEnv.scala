@@ -27,7 +27,8 @@ object ApiTestEnv {
   def resource(xa: doobie.Transactor[IO],
                depsClient: Client[IO] = Wiring.offline,
                searchCfg: SearchConfig = SearchConfig(),
-               oidc: Option[sbirds.auth.OidcClient] = None): Resource[IO, ApiTestEnv] =
+               oidc: Option[sbirds.auth.OidcClient] = None,
+               tweak: ApiConfig => ApiConfig = identity): Resource[IO, ApiTestEnv] =
     for {
       (git, blobs) <- GitTestEnv.resource(xa)
       seen <- Resource.eval(Ref.of[IO, List[(Headers, String)]](Nil))
@@ -41,7 +42,7 @@ object ApiTestEnv {
         .withShutdownTimeout(scala.concurrent.duration.Duration.Zero)
         .withHttpApp(HttpApp(req => app.get.flatMap(_(req)))).build
       url = s"http://127.0.0.1:${server.address.port}"
-      cfg = ApiConfig(
+      cfg = tweak(ApiConfig(
         Set.empty,
         cookieSecure = false,
         publicUrl = url,
@@ -50,7 +51,7 @@ object ApiTestEnv {
         taskKeyPrefixes = Nil,
         // Git LFS の容量の上限を確かめられるよう小さくする
         lfsQuotaBytes = 8192
-      )
+      ))
       w = new Wiring(
         xa,
         blobs,

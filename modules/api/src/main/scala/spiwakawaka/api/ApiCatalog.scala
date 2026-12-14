@@ -129,7 +129,11 @@ object ApiCatalog {
       "/api/repos/{repo}/jobs/{id}/log?from=&tail=",
       "ジョブのログ（from 番目から。next を次の from に。tail=N なら末尾の N 文字ほど）"
     ),
-    Endpoint("PUT", "/api/repos/{repo}/secrets", "CI のシークレットを置く {name, value}（管理者）"),
+    Endpoint(
+      "PUT",
+      "/api/repos/{repo}/secrets",
+      "CI のシークレットを置く {name, value?, refs?}（管理者. refs は使えるブランチ・タグのパターン〈空ならすべて〉. 省いたものは今のまま）"
+    ),
     Endpoint("GET", "/api/repos/{repo}/statuses/{sha}", "コミットの状態"),
     Endpoint(
       "POST",

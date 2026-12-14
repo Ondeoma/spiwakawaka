@@ -16,6 +16,7 @@ import spiwakawaka.db.DbSuite
 import spiwakawaka.shared.*
 
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 /** Smart HTTP で clone・push し、保護ブランチ・プルリクエスト・CI までを通しで確かめる。 */
@@ -1055,7 +1056,7 @@ class GitHttpSpec extends DbSuite {
         _ = assertEquals(osec.flatMap(box.decrypt(_, Secrets.webhookSecret(old))), Some("old-secret"))
         sv <- env.w.ciStore.secretValues(r.id, List("DEPLOY_KEY"))
         _ = assertEquals(
-          sv.get("DEPLOY_KEY").flatMap(box.decrypt(_, Secrets.repoSecret(r.id, "DEPLOY_KEY"))),
+          sv.find(_.name == "DEPLOY_KEY").flatMap(s => box.decrypt(s.valueEnc, Secrets.repoSecret(r.id, "DEPLOY_KEY"))),
           Some("deploy-value")
         )
         mt <- sql"select secret_enc from repo_mirror where repo_id = ${r.id}".query[String].unique.transact(xa)
@@ -1065,6 +1066,151 @@ class GitHttpSpec extends DbSuite {
         _ = assertEquals(again.done, 0)
         _ <- sql"delete from repo_mirror where repo_id = ${r.id}".update.run.transact(xa)
       } yield ()
+    }
+  }
+
+  withDb("clone・fetch の同時数の上限: 流し終えたら・失敗したら数を戻し、枠が無ければ 429 で断る") { xa =>
+    (ApiTestEnv.resource(xa, tweak = _.copy(maxGitUploads = 1)), EmberClientBuilder.default[IO].build).tupled.use {
+      (env, http) =>
+        val gate = env.w.gitUploads
+        // 応答を返し終えた後に数を戻すので、少しだけ待つ
+        def drained: IO[Int] =
+          fs2.Stream.repeatEval(gate.inUse).metered(20.millis).take(100).takeThrough(_ != 0).compile.lastOrError
+        def cloneOnce(url: String, token: String) =
+          IO.blocking(JGit.cloneRepository().setURI(url).setDirectory(tmp().toFile).setCredentialsProvider(cred(token))
+            .call().close())
+        for {
+          owner <- user(xa, "Owner")
+          r <- repo(xa, owner)
+          _ <- env.w.git.init(r.id, "main")
+          token <- ApiTestEnv.token(xa, owner)
+          url = s"${env.url}/${r.fullName}.git"
+          dir = tmp()
+          g <-
+            IO.blocking(JGit.cloneRepository().setURI(url).setDirectory(dir.toFile).setCredentialsProvider(cred(token))
+              .call())
+          _ <- IO.blocking(write(dir, "a.txt" -> "a\n")) *> IO.blocking(commitAll(g, "最初"))
+          _ <- IO.blocking(push(g, token, "HEAD:refs/heads/main"))
+          // 上限 1 でも、続けて何度でも clone・fetch できる（数を戻している）
+          _ <- (cloneOnce(url, token) *> drained.map(n => assertEquals(n, 0))).replicateA_(3)
+          _ <- IO.blocking(g.fetch().setCredentialsProvider(cred(token)).call()) *> drained.map(n => assertEquals(n, 0))
+          // 壊れた要求（JGit が途中で失敗する）でも戻す
+          bad <- http.run(
+            Request[IO](Method.POST, Uri.unsafeFromString(s"$url/git-upload-pack"))
+              .putHeaders(
+                Authorization(Credentials.Token(AuthScheme.Bearer, token)),
+                "Content-Type" -> "application/x-git-upload-pack-request"
+              )
+              .withBodyStream(fs2.Stream.emits("zzzz-not-a-pkt-line".getBytes).covary[IO])
+          ).use(r => r.body.compile.drain.attempt.as(r.status))
+          afterBad <- drained
+          // 枠が埋まっていれば 429（Git のクライアントには HTTP 429 と出る）
+          release <- gate.tryAcquire.map(_.get)
+          busy <- cloneOnce(url, token).attempt
+          _ <- release
+          later <- cloneOnce(url, token).attempt
+          end <- drained
+        } yield {
+          assertEquals(bad, Status.Ok)
+          assertEquals(afterBad, 0)
+          assert(busy.left.exists(e => Option(e.getMessage).exists(_.contains("429"))), busy)
+          assert(later.isRight, later)
+          assertEquals(end, 0)
+        }
+    }
+  }
+  withDb("シークレットを使えるブランチ・タグ: API で置き・変え、合わない ref・同じ名前のタグ・プルリクエストのジョブには渡さない") { xa =>
+    import doobie.implicits.*
+    import doobie.postgres.implicits.*
+    import spiwakawaka.core.JobSpec
+    import spiwakawaka.db.ClaimedJob
+    (ApiTestEnv.resource(xa), EmberClientBuilder.default[IO].build).tupled.use { (env, http) =>
+      /** JSON を PUT し、状態と本文を返す。 */
+      def putJson(path: String, token: String, b: Json): IO[(Status, String)] =
+        http.run(
+          Request[IO](Method.PUT, Uri.unsafeFromString(env.url + path))
+            .putHeaders(Authorization(Credentials.Token(AuthScheme.Bearer, token))).withEntity(b)
+        ).use(r => r.bodyText.compile.string.map(r.status -> _))
+      for {
+        owner <- user(xa, "Owner")
+        r <- repo(xa, owner)
+        _ <- env.w.git.init(r.id, "main")
+        full = r.fullName
+        token <- ApiTestEnv.token(xa, owner)
+        url = s"${env.url}/$full.git"
+        dir = tmp()
+        g <- IO.blocking(JGit.cloneRepository().setURI(url).setDirectory(dir.toFile).setCredentialsProvider(cred(token))
+          .call())
+        _ <- IO.blocking(write(dir, "a.txt" -> "a\n")) *> IO.blocking(commitAll(g, "最初"))
+        _ <- IO.blocking(push(g, token, "HEAD:refs/heads/main"))
+        mainSha <- IO.blocking(g.getRepository.resolve("HEAD").name)
+        // main と同じ名前のタグを、main に無いコミットに付ける
+        _ <- IO.blocking(write(dir, "a.txt" -> "evil\n")) *> IO.blocking(commitAll(g, "別のコミット"))
+        evilSha <- IO.blocking(g.getRepository.resolve("HEAD").name)
+        _ <- IO.blocking(g.tag().setName("main").setAnnotated(false).call())
+        _ <- IO.blocking(push(g, token, "refs/tags/main:refs/tags/main"))
+        put = (b: Json) => putJson(s"/api/repos/$full/secrets", token, b).map(_._1)
+        s1 <- put(Json.obj("name" -> "DEPLOY".asJson, "value" -> "deploy-v".asJson, "refs" -> List("main").asJson))
+        s2 <- put(Json.obj("name" -> "OPEN".asJson, "value" -> "open-v".asJson))
+        s3 <-
+          put(Json.obj("name" -> "TAGGED".asJson, "value" -> "tag-v".asJson, "refs" -> List(" refs/tags/v* ").asJson))
+        bad <- putJson(
+          s"/api/repos/$full/secrets",
+          token,
+          Json.obj("name" -> "X".asJson, "value" -> "x".asJson, "refs" -> List("refs/remotes/a").asJson)
+        )
+        noValue <-
+          putJson(s"/api/repos/$full/secrets", token, Json.obj("name" -> "NEW".asJson, "refs" -> List("main").asJson))
+        // 値を省けば、パターンだけを変える（値はそのまま）. パターンを省けば、値だけを変える（パターンはそのまま）
+        _ <- put(Json.obj("name" -> "TAGGED".asJson, "refs" -> List("refs/tags/v*", "release/*").asJson))
+        _ <- put(Json.obj("name" -> "DEPLOY".asJson, "value" -> "deploy-v2".asJson))
+        listed <- ok[List[SecretDto]](http, env, token, Method.GET, s"/api/repos/$full/secrets")
+        audits <- sql"select detail::text from audit_log where action = 'secret.put' and target = $full order by id"
+          .query[String].to[List].transact(xa)
+        rows <- env.w.ciStore.secretValues(r.id, List("DEPLOY", "OPEN", "TAGGED", "MISSING"))
+        spec = JobSpec("build", "img", Nil, Map.empty, List("DEPLOY", "OPEN", "TAGGED", "MISSING"), Nil, None, 10, Nil)
+        job = (event: String, ref: String, sha: String) =>
+          ClaimedJob(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), r.id, "build", spec, event, ref, sha)
+        names = (event: String, ref: String, sha: String) =>
+          env.w.ci.passable(job(event, ref, sha), rows).map((ok, no) => (ok.map(_.name).sorted, no))
+        onMain <- names("push", "main", mainSha)
+        onTopic <- names("push", "topic", mainSha)
+        onTag <- names("tag", "v1.0", mainSha)
+        onRelease <- names("push", "release/1", mainSha)
+        manualMain <- names("manual", "main", mainSha)
+        manualSha <- names("manual", mainSha, mainSha)
+        // 手動で「main」を指定しても、指したのが main に無いコミット（同じ名前のタグ）なら、main 向けのものは渡さない
+        manualEvilTag <- names("manual", "main", evilSha)
+        pr <- names("pull_request", "main", mainSha)
+        plain <- IO(rows.find(_.name == "DEPLOY").flatMap(s =>
+          env.w.box.decrypt(s.valueEnc, Secrets.repoSecret(r.id, "DEPLOY"))
+        ))
+      } yield {
+        assertEquals(List(s1, s2, s3), List(Status.NoContent, Status.NoContent, Status.NoContent))
+        assertEquals(bad._1, Status.BadRequest)
+        assert(bad._2.contains("SPIWAKAWAKA-6019"))
+        assertEquals(noValue._1, Status.BadRequest)
+        assert(noValue._2.contains("SPIWAKAWAKA-6020"))
+        assertEquals(
+          listed.map(x => x.name -> x.refs),
+          List("DEPLOY" -> List("main"), "OPEN" -> Nil, "TAGGED" -> List("refs/tags/v*", "release/*"))
+        )
+        assertEquals(plain, Some("deploy-v2"))
+        // 監査には名前・パターン・値を変えたかを残す（値は残さない）
+        assert(
+          audits.exists(a => a.contains("TAGGED") && a.contains("release/*") && a.contains("\"valueChanged\": false")),
+          audits
+        )
+        assert(audits.forall(a => !a.contains("deploy-v")), audits)
+        assertEquals(onMain, (List("DEPLOY", "OPEN"), List("TAGGED")))
+        assertEquals(onTopic, (List("OPEN"), List("DEPLOY", "TAGGED")))
+        assertEquals(onTag, (List("OPEN", "TAGGED"), List("DEPLOY")))
+        assertEquals(onRelease, (List("OPEN", "TAGGED"), List("DEPLOY")))
+        assertEquals(manualMain, (List("DEPLOY", "OPEN"), List("TAGGED")))
+        assertEquals(manualSha, (List("OPEN"), List("DEPLOY", "TAGGED")))
+        assertEquals(manualEvilTag, (List("OPEN"), List("DEPLOY", "TAGGED")))
+        assertEquals(pr, (Nil, List("DEPLOY", "OPEN", "TAGGED")))
+      }
     }
   }
 }

@@ -414,8 +414,15 @@ final case class WorkflowCheckDto(error: Option[String],
                                   jobs: List[WorkflowJobDto])
   derives Encoder.AsObject, Decoder
 
-final case class SecretDto(name: String, updatedAt: Timestamp) derives Encoder.AsObject, Decoder
-final case class SecretReq(name: String, value: String) derives Encoder.AsObject, Decoder
+/** refs はシークレットを使えるブランチ・タグのパターン（空ならすべての ref で使える）。 */
+final case class SecretDto(name: String, updatedAt: Timestamp, refs: List[String]) derives Encoder.AsObject, Decoder
+
+/**
+ * シークレットを置く。value が無ければ今の値のまま（refs だけを変える. 新しい名前には値が要る）。
+ * refs が無ければ今のパターンのまま（新しい名前なら空〈すべての ref で使える〉）。
+ */
+final case class SecretReq(name: String, value: Option[String], refs: Option[List[String]] = None)
+  derives Encoder.AsObject, Decoder
 
 final case class RunnerDto(id: UUID,
                            name: String,

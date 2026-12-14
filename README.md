@@ -119,6 +119,7 @@ java -cp 'dist/lib/*' spiwakawaka.app.Main
 | `GROUP_MAX_AGE_DAYS` | トークン・CI のジョブで、グループによる権限を使う期間（最後のログインからの日数。既定 30。0 なら無制限） |
 | `TOKEN_DEFAULT_DAYS` / `TOKEN_MAX_DAYS` | アクセストークンの期限の既定と上限（既定 90 日・365 日。無期限のトークンは作れない） |
 | `CODE_MAX_CONCURRENT` | リポジトリの中の検索・blame・比較を、ノードごとに同時に動かす数（既定 16。超えたら 429） |
+| `GIT_UPLOAD_MAX_CONCURRENT` | clone・fetch（`git-upload-pack`）を、ノードごとに同時に流す数（既定 8。応答を流し終える・切れるまで数える。超えたら 429 `SPIWAKAWAKA-2037`。Git には「HTTP 429」と出る） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | skorimako へのログ・メトリクス・トレース（未設定なら送らない） |
 | `SKORIMAKO_RUM_TOKEN` / `SKORIMAKO_RUM_URL` | 画面のブラウザの観測（skorimako の RUM） |
 | `NODE_ID` | ノード名（ログ・定期処理のリース） |
@@ -179,6 +180,12 @@ jobs:
 （push・承認・マージ・設定の変更はできません）。
 パッケージは、このリポジトリに結び付いたもの（publish したパッケージはそのリポジトリに結び付く）と、まだ無いものを読め、書き込みのジョブなら publish もできます。
 同じ名前空間のほかのパッケージは、実行を始めた人が名前空間のメンバーなら読み取りだけできます。プルリクエストのジョブにはシークレットを渡しません。
+
+シークレットごとに「使えるブランチ・タグ」のパターンを設定できます（設定の「シークレット」、または `PUT /api/repos/{repo}/secrets` の `refs`）。
+書き方は保護ブランチと同じ（`main`・`release/*`・`release/**`）で、タグは `refs/tags/v*` のように `refs/tags/` を付けます。
+設定したシークレットは、実行の ref がパターンに合うとき（push・タグ・定期実行はその ref、手動の実行はそのブランチの先頭から辿れるコミットか、
+同じ名前のタグが指すコミットのとき）だけ渡します。空ならすべての ref で使えます（設定する前と同じ）。
+渡さなかったシークレットの名前は、ジョブのログの始めと環境変数 `SPW_SECRETS_WITHHELD`（カンマ区切り）で分かります（値は出しません）。
 
 ## パッケージ
 

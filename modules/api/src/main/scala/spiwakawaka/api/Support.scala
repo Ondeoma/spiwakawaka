@@ -15,6 +15,7 @@ import scala.concurrent.duration.*
  * groupMaxAge は、トークン・ジョブで権限の判断に使うグループの所属の有効な長さ（最後のログインからの日数）。
  * tokenDefaultDays・tokenMaxDays はアクセストークンの期限の既定と上限。
  * maxHeavyReads はリポジトリの中の検索・blame・比較を、ノードごとに同時に動かす数。
+ * maxGitUploads は clone・fetch（git-upload-pack）を、ノードごとに同時に流す数。
  */
 final case class ApiConfig(adminGroups: Set[String],
                            cookieSecure: Boolean,
@@ -39,7 +40,8 @@ final case class ApiConfig(adminGroups: Set[String],
                            groupMaxAge: Option[FiniteDuration] = Some(30.days),
                            tokenDefaultDays: Int = 90,
                            tokenMaxDays: Int = 365,
-                           maxHeavyReads: Int = 16) {
+                           maxHeavyReads: Int = 16,
+                           maxGitUploads: Int = 8) {
 
   /** トークン・ジョブで使うグループの所属は、この時刻より後にログインして合わせたものだけ（groupMaxAge が無ければ制限なし）。 */
   def groupsSince(now: java.time.Instant): Option[java.time.Instant] =

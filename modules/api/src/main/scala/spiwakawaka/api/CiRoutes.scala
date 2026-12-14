@@ -138,19 +138,26 @@ final class CiRoutes(ci: CiStore,
   private def getSecrets(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
     inRepo(req, ns, name, Role.Admin)(c => ci.secrets(c.repo.id).flatMap(Ok(_)))
 
+  /** 値と使えるブランチ・タグのパターンを置く（どちらも省けば今のまま. 監査には名前・パターン・値を変えたかだけを残す）。 */
   private def putSecret(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
     inRepo(req, ns, name, Role.Admin)(c =>
       body[SecretReq](req)(r =>
         if !SecretName.matches(r.name) || r.name.startsWith("SPW_") then err(ErrorCode.SecretNameInvalid)
         else
-          ci.putSecret(c.repo.id, r.name, box.encrypt(r.value, Secrets.repoSecret(c.repo.id, r.name))) *>
-            audit.by(
-              c.actor,
-              "secret.put",
-              Some(c.repo.fullName),
-              Json.obj("name" -> r.name.asJson)
-            ) *>
-            NoContent()
+          r.refs.traverse(SecretRefs.normalize) match {
+            case None => err(ErrorCode.SecretRefsInvalid)
+            case Some(refs) =>
+              val enc = r.value.map(v => box.encrypt(v, Secrets.repoSecret(c.repo.id, r.name)))
+              ci.putSecret(c.repo.id, r.name, enc, refs).ifM(
+                audit.by(
+                  c.actor,
+                  "secret.put",
+                  Some(c.repo.fullName),
+                  Json.obj("name" -> r.name.asJson, "valueChanged" -> enc.isDefined.asJson, "refs" -> refs.asJson)
+                ) *> NoContent(),
+                err(ErrorCode.SecretValueRequired)
+              )
+          }
       )
     )
 

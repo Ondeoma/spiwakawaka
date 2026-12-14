@@ -26,6 +26,26 @@ class CoreSpec extends munit.FunSuite {
     assert(Glob.matches("*", "") && Glob.matches("**", "a/b") && !Glob.matches("x" * 300, "x" * 300))
   }
 
+  test("シークレットを使えるブランチ・タグ") {
+    assertEquals(SecretRefs.normalize(List(" main ", "", "refs/tags/v*", "main")), Some(List("main", "refs/tags/v*")))
+    assertEquals(SecretRefs.normalize(List("refs/heads/release/**")), Some(List("refs/heads/release/**")))
+    List("refs/remotes/x", "a b", "..", "refs/tags/", "x" * 300).foreach(p =>
+      assertEquals(SecretRefs.normalize(List(p)), None, p)
+    )
+    assertEquals(SecretRefs.normalize(List.tabulate(SecretRefs.MaxPatterns + 1)(i => s"b$i")), None)
+    // 空ならすべて（確かめられない実行でも）
+    assert(SecretRefs.allows(Nil, None) && SecretRefs.allows(Nil, Some("refs/tags/x")))
+    val ps = List("main", "release/*", "refs/tags/v*")
+    assert(SecretRefs.allows(ps, Some("refs/heads/main")))
+    assert(SecretRefs.allows(ps, Some("refs/heads/release/1.0")))
+    assert(!SecretRefs.allows(ps, Some("refs/heads/release/1/x")))
+    assert(SecretRefs.allows(ps, Some("refs/tags/v1.0")))
+    assert(!SecretRefs.allows(ps, Some("refs/tags/main")), "ブランチのパターンはタグに合わない")
+    assert(!SecretRefs.allows(ps, Some("refs/heads/v1.0")), "タグのパターンはブランチに合わない")
+    assert(SecretRefs.allows(List("refs/heads/main"), Some("refs/heads/main")))
+    assert(!SecretRefs.allows(ps, None), "確かめられない実行（プルリクエストなど）には渡さない")
+  }
+
   test("タスクキーの検出") {
     assertEquals(TaskKeys.find("ABC-12 と XY-3、ABC-12 をもう一度"), List("ABC-12", "XY-3"))
     assertEquals(TaskKeys.find("ABC-0 abc-1 XABC-1x"), Nil)

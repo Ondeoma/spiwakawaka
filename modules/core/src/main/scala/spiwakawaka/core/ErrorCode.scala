@@ -69,6 +69,8 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case SearchSettingsInvalid
     extends ErrorCode("SPIWAKAWAKA-2035", 400, "索引にするブランチは 10 個まで、正しいブランチの名前で指定してください")
   case SearchBusy extends ErrorCode("SPIWAKAWAKA-2036", 429, "検索が混み合っています。少し待ってからやり直してください")
+  case GitUploadBusy
+    extends ErrorCode("SPIWAKAWAKA-2037", 429, "clone・fetch が混み合っています。少し待ってからやり直してください")
   case BranchNotFound extends ErrorCode("SPIWAKAWAKA-3001", 404, "ブランチが見つかりません")
   case RevisionNotFound extends ErrorCode("SPIWAKAWAKA-3002", 404, "コミットが見つかりません")
   case PathNotFound extends ErrorCode("SPIWAKAWAKA-3003", 404, "ファイルまたはフォルダが見つかりません")
@@ -131,6 +133,12 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case ArtifactNotFound extends ErrorCode("SPIWAKAWAKA-6016", 404, "成果物が見つかりません")
   case ArtifactExists extends ErrorCode("SPIWAKAWAKA-6017", 409, "同じ名前の成果物がもうあります")
   case CacheNotFound extends ErrorCode("SPIWAKAWAKA-6018", 404, "キャッシュが見つかりません")
+  case SecretRefsInvalid extends ErrorCode(
+      "SPIWAKAWAKA-6019",
+      400,
+      s"シークレットを使えるブランチ・タグは ${SecretRefs.MaxPatterns} 個まで、ブランチのパターン（main・release/*）か refs/tags/ で始まるタグのパターンで書いてください"
+    )
+  case SecretValueRequired extends ErrorCode("SPIWAKAWAKA-6020", 400, "新しいシークレットには値を入れてください")
   case ReleaseNotFound extends ErrorCode("SPIWAKAWAKA-7001", 404, "リリースが見つかりません")
   case ReleaseExists extends ErrorCode("SPIWAKAWAKA-7002", 409, "同じタグのリリースがあります")
   case AssetNotFound extends ErrorCode("SPIWAKAWAKA-7003", 404, "ファイルが見つかりません")

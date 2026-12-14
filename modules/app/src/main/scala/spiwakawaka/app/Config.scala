@@ -75,7 +75,8 @@ object Config {
         ),
         tokenDefaultDays = int("TOKEN_DEFAULT_DAYS").filter(_ > 0).getOrElse(90),
         tokenMaxDays = int("TOKEN_MAX_DAYS").filter(_ > 0).getOrElse(365),
-        maxHeavyReads = int("CODE_MAX_CONCURRENT").filter(_ > 0).getOrElse(16)
+        maxHeavyReads = int("CODE_MAX_CONCURRENT").filter(_ > 0).getOrElse(16),
+        maxGitUploads = int("GIT_UPLOAD_MAX_CONCURRENT").filter(_ > 0).getOrElse(8)
       ),
       staticDir = opt("STATIC_DIR"),
       s3 = S3Config(
