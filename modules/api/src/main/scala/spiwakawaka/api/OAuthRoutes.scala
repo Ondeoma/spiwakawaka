@@ -42,6 +42,12 @@ final class OAuthRoutes(oauth: OAuthStore,
 
     def userId(s: AuthSession): UUID = s.user.id
 
+    // 許可の画面に出す名前と、連携元の login_hint と照らす IdP の sub
+    def account(uid: UUID): IO[Option[OAuthProvider.Account]] = oauth.account(uid)
+
+    def tokenOwner(req: Request[IO], c: OAuthClient, token: String): IO[Option[UUID]] =
+      oauth.keyOwner(Crypto.sha256(token), c.id)
+
     override def scopes(c: OAuthClient, requested: Option[String]): Option[List[String]] =
       OAuthProvider.requestedScopes(c.scopes, requested, List(ApiScope.Read))
 
