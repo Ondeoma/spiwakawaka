@@ -101,7 +101,7 @@ def isImage(props: Props): Boolean = Set("png", "jpg", "jpeg", "gif", "webp", "s
 def hasPreview(s: State, props: Props) = s.blob.mapC(b => isImage(props) && b.exists(_.lfs.isEmpty) || isMarkdown(props) && b.exists(_.text.isDefined))
 def showPreview(s: State, props: Props) = computed { hasPreview(s, props).v && s.preview.v && !s.editing.v }
 
-def code(s: State, l: (String, Int)) = s.hl.mapC(_.flatMap(_.lift(l._2)).getOrElse(Highlight.escape(l._1)))
+def code(s: State, l: (String, Int)) = s.hl.mapC(_.flatMap(_.lift(l._2)).getOrElse(sbirds.shared.Html.escape(l._1)))
 def name(props: Props): String = props.path.split('/').last
 def dir(props: Props): String = props.path.split('/').dropRight(1).mkString("/")
 

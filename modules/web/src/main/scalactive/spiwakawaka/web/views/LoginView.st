@@ -11,7 +11,7 @@ case class State(name: RV[String] = RV(""), email: RV[String] = RV(""), admin: R
 
 def initState() = State()
 
-def returnTo(): String = spiwakawaka.shared.ReturnTo.orRoot(Router.query.v.get("returnTo"))
+def returnTo(): String = sbirds.shared.SafePath.orElse(Router.query.v.get("returnTo"))
 
 def login(s: State): Unit =
   Api.devLogin(s.name.v.trim, s.email.v.trim, s.admin.v, s.groups.v.split(',').map(_.trim).filter(_.nonEmpty).toList, returnTo()).onComplete {

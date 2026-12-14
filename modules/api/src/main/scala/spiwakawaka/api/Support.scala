@@ -1,10 +1,5 @@
 package spiwakawaka.api
 
-import cats.effect.*
-import org.http4s.Request
-import spiwakawaka.shared.Bytes
-import sbirds.shared.AppError
-
 import java.nio.charset.StandardCharsets
 import scala.concurrent.duration.*
 
@@ -35,7 +30,7 @@ final case class ApiConfig(adminGroups: Set[String],
                            maxLfsBytes: Long = 5L * 1024 * 1024 * 1024,
                            lfsQuotaBytes: Long = 10L * 1024 * 1024 * 1024,
                            maxEditBytes: Long = 1024L * 1024,
-                           cronZone: java.time.ZoneId = java.time.ZoneId.of("Asia/Tokyo"),
+                           cronZone: java.time.ZoneId = sbirds.http.TimeZones.DefaultZone,
                            oauthClients: List[OAuthClient] = Nil,
                            groupMaxAge: Option[FiniteDuration] = Some(30.days),
                            tokenDefaultDays: Int = 90,
@@ -56,23 +51,24 @@ final case class ApiConfig(adminGroups: Set[String],
 type OAuthClient = sbirds.oauth.OAuthClient
 val OAuthClient = sbirds.oauth.OAuthClient
 
-type Res[A] = IO[Either[AppError, A]]
+/** 処理の結果（失敗は AppError. sbirds.http.Res）. */
+export sbirds.http.Res
+
+/** アップロードの本文を一時ファイルに受け取る（リリースの添付・CI のファイル・パッケージ・Git LFS で共通. sbirds.http.TempUpload）. */
+export sbirds.http.TempUpload
+
+/** ノードの中で同時に動かす数の上限（sbirds.http.Gate. streaming は応答の本文を流す間だけ数える）. */
+export sbirds.http.Gate
 
 /**
  * メモリに読み込む本文（JSON・フォーム）の上限。Git の push・リリースのファイルは流して受け取るので対象外。
  * ログインの要らない API に大きな本文を送りつけて、メモリを使い切らせないようにする。
  */
-object BodyLimit {
+object BodyMax {
   val Default: Long = 2L * 1024 * 1024
 
   /** ファイルの編集（画面・MCP）は中身を JSON で受け取るので大きめにする。 */
   val Edit: Long = 8L * 1024 * 1024
-
-  final class TooLarge(val max: Long) extends RuntimeException(s"本文が大きすぎます（上限 ${Bytes.format(max)}）")
-
-  /** 本文が max を超えたら TooLarge で止める要求にする（Content-Length が超えていれば読まずに止める）。 */
-  def apply(req: Request[IO], max: Long = Default): Request[IO] =
-    sbirds.http.BodyLimit.request(req, max)(new TooLarge(max))
 }
 
 /** MCP のツールが REST API を内部で呼ぶときに付けるヘッダー。 */

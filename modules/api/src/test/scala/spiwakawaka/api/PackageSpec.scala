@@ -370,7 +370,7 @@ class PackageSpec extends DbSuite {
           ).map(header(html._2, _)),
           List(
             "application/octet-stream",
-            "attachment; filename*=UTF-8''page.html",
+            "attachment; filename=\"page.html\"; filename*=UTF-8''page.html",
             "sandbox; default-src 'none'",
             "private, no-store"
           )

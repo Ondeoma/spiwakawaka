@@ -119,7 +119,7 @@ def hunks(s: State, f: FileDiffDto, fi: Int) = computed {
     val texts = h.lines.map(_.text)
     val marks = WordDiff.marks(h)
     def withMarks(v: Vector[String]) = if (marks.isEmpty) v else v.zipWithIndex.map((x, i) => marks.get(i).fold(x)(r => WordDiff.mark(x, r._1, r._2)))
-    val plain = withMarks(texts.map(Highlight.escape).toVector)
+    val plain = withMarks(texts.map(sbirds.shared.Html.escape).toVector)
     lang match {
       case None => HView(h, s.hl.mapC(_ => plain), g)
       case Some(l) =>

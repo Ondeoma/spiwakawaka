@@ -115,7 +115,7 @@ final class AuthRoutes(oidc: Option[OidcClient],
 
   /** ログイン後に戻る先（同じサイトのパスだけ）。 */
   private def safeReturn(s: Option[String]): String =
-    ReturnTo.orRoot(s.filter(p => Uri.fromString(p).isRight))
+    sbirds.shared.SafePath.orElse(s.filter(p => Uri.fromString(p).isRight))
 
   private def loggedIn(u: User, via: String, claims: Option[String] = None): IO[ResponseCookie] =
     sessions.issue(u, claims).flatTap(_ =>

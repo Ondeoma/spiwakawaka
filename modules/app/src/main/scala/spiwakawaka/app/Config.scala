@@ -67,7 +67,7 @@ object Config {
         lfsQuotaBytes = long("LFS_QUOTA_MB").getOrElse(10240L) * 1024 * 1024,
         maxPackageBytes = long("MAX_PACKAGE_MB").getOrElse(2048L) * 1024 * 1024,
         cronZone = opt("CI_CRON_TZ").flatMap(z => scala.util.Try(java.time.ZoneId.of(z)).toOption)
-          .getOrElse(java.time.ZoneId.of("Asia/Tokyo")),
+          .getOrElse(sbirds.http.TimeZones.DefaultZone),
         oauthClients = clients,
         // トークン・ジョブで使うグループの所属の有効な日数（最後のログインから。0 で無制限）
         groupMaxAge = Some(int("GROUP_MAX_AGE_DAYS").getOrElse(30)).filter(_ > 0).map(d =>

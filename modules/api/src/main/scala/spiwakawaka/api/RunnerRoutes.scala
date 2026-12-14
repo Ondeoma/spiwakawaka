@@ -86,7 +86,7 @@ final class RunnerRoutes(val ci: CiStore,
 
   private def postLog(req: Request[IO], id: UUID): IO[Response[IO]] =
     runner(req)(r =>
-      bodyLimited[LogChunkReq](req, BodyLimit.Edit)(c =>
+      bodyLimited[LogChunkReq](req, BodyMax.Edit)(c =>
         ci.appendLog(id, r.id, c.seq, c.text, RunnerRoutes.MaxLogBytes).ifM(NoContent(), err(ErrorCode.JobNotAssigned))
       )
     )

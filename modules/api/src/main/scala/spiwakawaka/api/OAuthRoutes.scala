@@ -46,7 +46,7 @@ final class OAuthRoutes(oauth: OAuthStore,
       OAuthProvider.requestedScopes(c.scopes, requested, List(ApiScope.Read))
 
     // ログインの要らない入口なので、フォームを読む前に本文の上限を掛ける
-    override def limit(req: Request[IO]): Request[IO] = BodyLimit(req)
+    override def limit(req: Request[IO]): Request[IO] = sbirds.http.BodyLimit.limited(req, BodyMax.Default)
 
     def consent(req: Request[IO], c: OAuthClient, s: AuthSession, scopes: List[String]): IO[OAuthProvider.Consent] = {
       val name = OAuthProvider.escape(c.name)

@@ -3,11 +3,9 @@ package spiwakawaka.api
 import cats.effect.*
 import io.circe.Decoder
 import org.http4s.*
-import org.http4s.circe.CirceEntityCodec.*
 import spiwakawaka.core.*
 import spiwakawaka.shared.Bytes
-import sbirds.http.{Errors, RouteHelpers}
-import sbirds.shared.AppError
+import sbirds.http.RouteHelpers
 
 import java.util.UUID
 
@@ -18,17 +16,6 @@ trait RouteSupport extends RouteHelpers {
 
   protected def bodyInvalid: sbirds.shared.ErrorCode = ErrorCode.RequestBodyInvalid
   protected def sessions: SessionAuth
-
-  /** エラーの応答（コード付きでログに出る）. detail を省くとコードの既定の文言. */
-  protected def err(code: ErrorCode, detail: String | Null = null): IO[Response[IO]] =
-    Errors.respond(AppError(code, Option(detail)))
-
-  protected def fail(e: AppError): IO[Response[IO]] = Errors.respond(e)
-
-  /** 結果が Right なら f、Left なら失敗の応答。 */
-  protected def respond[A](r: Res[A])(f: A => IO[Response[IO]]): IO[Response[IO]] = r.flatMap(_.fold(fail, f))
-
-  protected def okJson[A: io.circe.Encoder](r: Res[A]): IO[Response[IO]] = respond(r)(a => Ok(a))
 
   /** POST だが読み取りだけの API（本文で条件を送るもの）。 */
   private val readOnlyPosts = Set("/api/users/lookup")
@@ -59,7 +46,7 @@ trait RouteSupport extends RouteHelpers {
     else if s.isSession && !safeMethod(req) && !sameOrigin(req) then err(ErrorCode.CrossSiteRequest)
     else if !s.canWrite && !safeMethod(req) && !readOnlyPost(req) then err(ErrorCode.ApiKeyNeedsWrite)
     // 操作したユーザーを、トレース（スパンの属性）とこの中のログに載せる
-    else sbirds.observe.Telemetry.withUser(s.user.id.toString, s.user.name)(f(s))
+    else withUser(s.user.id, s.user.name)(f(s))
 
   /** システム管理者のみ（APIキーは admin スコープが必要）。 */
   protected def admin(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
@@ -69,16 +56,11 @@ trait RouteSupport extends RouteHelpers {
   protected def sessionOnly(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
     authed(req)(s => if s.isSession then f(s) else err(ErrorCode.SessionOnly))
 
-  // 本文の上限を掛けてから読む（超えたら 413）ので、RouteHelpers のものは使わない
-  override protected def body[A: Decoder](req: Request[IO])(f: A => IO[Response[IO]]): IO[Response[IO]] =
-    bodyLimited(req, BodyLimit.Default)(f)
+  override protected def bodyTooLarge: sbirds.shared.ErrorCode = ErrorCode.RequestTooLarge
 
-  protected def bodyLimited[A: Decoder](req: Request[IO], max: Long)(f: A => IO[Response[IO]]): IO[Response[IO]] =
-    BodyLimit(req, max).as[A].attempt.flatMap {
-      case Left(_: BodyLimit.TooLarge) => err(ErrorCode.RequestTooLarge)
-      case Left(e) => err(ErrorCode.RequestBodyInvalid, s"リクエストの内容が正しくありません: ${e.getMessage.take(200)}")
-      case Right(b) => f(b)
-    }
+  // 本文の上限を掛けてから読む（超えたら 413）
+  override protected def body[A: Decoder](req: Request[IO])(f: A => IO[Response[IO]]): IO[Response[IO]] =
+    bodyLimited(req, BodyMax.Default)(f)
 
   /** 0 から数える位置（skip・ログの続き）。intParam は 1 以上に丸めるので、こちらを使う。 */
   protected def offsetParam(req: Request[IO], k: String): Int =
@@ -99,7 +81,7 @@ trait RouteSupport extends RouteHelpers {
     Response[IO](Status.Ok).withBodyStream(bytes).putHeaders(
       headers.`Content-Type`(MediaType.application.`octet-stream`),
       headers.`Content-Length`.unsafeFromLong(size),
-      "Content-Disposition" -> s"attachment; filename*=UTF-8''${UrlPath.encodeSegment(fileName)}",
+      "Content-Disposition" -> sbirds.http.HttpParts.contentDisposition(fileName),
       "X-Content-Type-Options" -> "nosniff"
     )
 

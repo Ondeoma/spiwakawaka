@@ -322,17 +322,7 @@ object Main extends IOApp.Simple {
    * その読み込みと送信も許す。画像はアイコン（外部の https）のため広めにする。
    */
   def spaCsp(indexHtml: String, rum: Option[String] = RumRoutes.origin): String =
-    List(
-      "default-src 'self'",
-      ("script-src 'self'" :: Spa.inlineScriptHashes(indexHtml) ++ rum.toList).mkString(" "),
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https:",
-      ("connect-src 'self'" :: rum.toList ++ SecurityHeaders.ssoOrigin.toList).mkString(" "),
-      "object-src 'none'",
-      "base-uri 'self'",
-      "frame-ancestors 'self'",
-      "form-action 'self'"
-    ).mkString("; ")
+    Spa.pageCsp(indexHtml, rum, frameAncestors = "'self'")
 
   /** すべての応答に付けるセキュリティのヘッダー（個別に付けたものはそのまま）。画面を他のサイトの iframe に埋め込ませない。 */
   private val headerPolicy = SecurityHeaders.Policy(

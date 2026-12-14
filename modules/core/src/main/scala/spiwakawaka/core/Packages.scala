@@ -115,7 +115,7 @@ object MavenPath {
   /** artifact の階層の maven-metadata.xml。versions は古い順。 */
   def metadata(group: String, artifact: String, versions: List[String], updated: Instant): String = {
     val release = versions.filterNot(isSnapshot).lastOption
-    def esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    def esc(s: String) = sbirds.shared.Html.escape(s)
     val vs = versions.map(v => s"      <version>${esc(v)}</version>").mkString("\n")
     s"""<?xml version="1.0" encoding="UTF-8"?>
        |<metadata>

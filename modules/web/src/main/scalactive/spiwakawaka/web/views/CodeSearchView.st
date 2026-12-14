@@ -116,11 +116,11 @@ def marked(l: CodeLineDto): String = {
   var i = 0
   l.marks.sortBy(_._1).foreach { (a, b) =>
     if (a >= i && b <= l.text.length && a < b) {
-      out ++= Highlight.escape(l.text.substring(i, a)) ++= "<mark>" ++= Highlight.escape(l.text.substring(a, b)) ++= "</mark>"
+      out ++= sbirds.shared.Html.escape(l.text.substring(i, a)) ++= "<mark>" ++= sbirds.shared.Html.escape(l.text.substring(a, b)) ++= "</mark>"
       i = b
     }
   }
-  out ++= Highlight.escape(l.text.substring(i))
+  out ++= sbirds.shared.Html.escape(l.text.substring(i))
   out.toString
 }
 

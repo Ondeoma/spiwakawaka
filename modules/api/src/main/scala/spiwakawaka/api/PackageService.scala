@@ -127,7 +127,7 @@ final class PackageService(val packages: PackageStore,
       "X-Checksum-SHA1" -> f.sha1,
       "X-Checksum-MD5" -> f.md5,
       "X-Content-Type-Options" -> "nosniff",
-      "Content-Disposition" -> s"attachment; filename*=UTF-8''${UrlPath.encodeSegment(f.name.split('/').last)}",
+      "Content-Disposition" -> sbirds.http.HttpParts.contentDisposition(f.name.split('/').last),
       "Content-Security-Policy" -> "sandbox; default-src 'none'",
       "Cache-Control" -> (if visibility == Visibility.Public then "public, max-age=300" else "private, no-store")
     )

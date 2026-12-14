@@ -98,7 +98,7 @@ final class MavenRoutes(protected val svc: PackageService, protected val session
 
   /** 送られてきたチェックサムは確かめるだけ（保存したハッシュから返すので置かない）。ファイルがまだ無ければ受け取って捨てる。 */
   private def putChecksum(req: Request[IO], c: PkgCtx, version: String, file: String, ext: String): IO[Response[IO]] =
-    BodyLimit(req, 4096).bodyText.compile.string.attempt.flatMap {
+    sbirds.http.BodyLimit.limited(req, 4096).bodyText.compile.string.attempt.flatMap {
       case Left(_) => err(ErrorCode.PackageChecksumMismatch)
       case Right(sent) =>
         val value = sent.trim.takeWhile(!_.isWhitespace).toLowerCase

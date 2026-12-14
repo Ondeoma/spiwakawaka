@@ -242,7 +242,7 @@ final class CodeRoutes(repos: RepoStore,
             pointer.flatTraverse(p => blobs.get(LfsStore.key(c.repo.id, p.oid))).map { lfsBody =>
               Response[IO](Status.Ok).withBodyStream(lfsBody.fold(fromGit)(_._2)).putHeaders(
                 rawType(file),
-                "Content-Disposition" -> s"inline; filename*=UTF-8''${UrlPath.encodeSegment(file)}",
+                "Content-Disposition" -> sbirds.http.HttpParts.contentDisposition(file, inline = true),
                 "X-Content-Type-Options" -> "nosniff",
                 "Content-Security-Policy" -> "sandbox; default-src 'none'",
                 "Cache-Control" -> "private, max-age=60"
@@ -331,7 +331,7 @@ final class CodeRoutes(repos: RepoStore,
    */
   private def putFile(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
     inRepo(req, ns, name, Role.Write)(c =>
-      bodyLimited[EditFileReq](req, BodyLimit.Edit) { e =>
+      bodyLimited[EditFileReq](req, BodyMax.Edit) { e =>
         val p = e.path.trim.stripPrefix("/")
         val target = e.newBranch.map(_.trim).filter(_.nonEmpty).getOrElse(e.branch)
         val bytes = e.content.map(_.getBytes("UTF-8"))

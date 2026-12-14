@@ -711,7 +711,7 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
       maxBatch = 50,
       batchTooLarge = n => s"バッチは${n}件までです",
       // write_file の中身を本文で受けるので、/mcp だけ上限を大きくする
-      maxBodyBytes = Some(BodyLimit.Edit),
+      maxBodyBytes = Some(BodyMax.Edit),
       readOnlyDenied = "参照専用のトークンでは変更できません",
       hideDenied = false
     )

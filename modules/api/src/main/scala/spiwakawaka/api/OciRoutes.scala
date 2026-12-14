@@ -204,7 +204,7 @@ final class OciRoutes(protected val svc: PackageService,
 
   private def putManifest(req: Request[IO], ns: String, name: String, ref: String): IO[Response[IO]] =
     writer(req, ns, name)(c =>
-      BodyLimit(req, ManifestMax).body.compile.to(Array).attempt.flatMap {
+      sbirds.http.BodyLimit.limited(req, ManifestMax).body.compile.to(Array).attempt.flatMap {
         case Left(_) => ociError(ErrorCode.OciManifestInvalid, "マニフェストが大きすぎるか、読み取れません")
         case Right(bytes) =>
           parseManifest(req, bytes) match {

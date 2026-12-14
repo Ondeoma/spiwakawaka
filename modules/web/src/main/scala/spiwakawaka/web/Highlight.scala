@@ -14,7 +14,7 @@ object Highlight {
   private def lib: Option[js.Dynamic] =
     dom.window.asInstanceOf[js.Dynamic].spwHighlight.asInstanceOf[js.UndefOr[js.Dynamic]].toOption
 
-  /** 行ごとに色を付けた HTML（言語が分からない・大きすぎるときは None. そのときは [[escape]] で出す）. */
+  /** 行ごとに色を付けた HTML（言語が分からない・大きすぎるときは None. そのときは sbirds.shared.Html.escape で出す）. */
   def lines(lang: Option[String], texts: Seq[String]): Future[Option[Vector[String]]] =
     (lang, lib) match {
       case (Some(l), Some(h)) if texts.nonEmpty =>
@@ -23,6 +23,4 @@ object Highlight {
           .recover { case _ => None }
       case _ => Future.successful(None)
     }
-
-  def escape(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 }

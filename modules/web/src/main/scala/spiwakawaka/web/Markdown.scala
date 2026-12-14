@@ -33,7 +33,7 @@ object Markdown {
         else Paths.blob(full, ref, target) + frag
       }
       m.render(text, resolve).asInstanceOf[String]
-    case None => "<pre>" + Highlight.escape(text) + "</pre>"
+    case None => "<pre>" + sbirds.shared.Html.escape(text) + "</pre>"
   }
 
   /** file と同じディレクトリを基準に rel を解き、リポジトリの中のパスにする（.. で上へ. 外へは出ない）. */

@@ -4,7 +4,6 @@ import cats.effect.*
 import cats.syntax.all.*
 import cats.effect.syntax.all.*
 import io.circe.Json
-import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.client.Client
@@ -30,7 +29,7 @@ final class HookService(hooks: HookStore, box: SecretBox, client: Client[IO], cf
       .handleErrorWith(e => Log.report(ErrorCode.HookDeliveryFailed, e.getMessage, e))
 
   private def body(h: HookRow, m: HookMessage): Json =
-    if h.kind == "stui" then Json.obj("text" -> m.text.asJson, "username" -> "spiwakawaka".asJson) else m.payload
+    if h.kind == "stui" then sbirds.links.StuiClient.hookBody(m.text, "spiwakawaka") else m.payload
 
   /** 試しに送る（送信待ちに入れずに、すぐ送って結果を返す）。 */
   def ping(h: HookRow, m: HookMessage): IO[(Option[Int], String)] =

@@ -141,7 +141,7 @@ final class UserRoutes(users: UserStore,
   private def getAdminStats(req: Request[IO]): IO[Response[IO]] =
     admin(req)(_ => activity.stats.flatMap(Ok(_)))
 
-  private val avatarTypes = Set("image/png", "image/jpeg", "image/gif", "image/webp")
+  private val avatarTypes = sbirds.shared.ImageType.Raster
   private val avatarMaxBytes = 2L * 1024 * 1024
 
   /** アイコンを差し替える（URL は画像を変えるたびに変え、ブラウザのキャッシュを効かせる）。 */
