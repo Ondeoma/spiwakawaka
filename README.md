@@ -242,6 +242,10 @@ curl -fLO -u token:$SPW_TOKEN https://git.example.com/api/packages/sbirds/generi
 - **stui**: リポジトリの設定の Webhook で種類を「stui」にし、stui のチャンネルの受信 Webhook の URL を入れます。
 - **skorimako**: `OTEL_EXPORTER_OTLP_ENDPOINT` で送ります。リポジトリの数・push・CI の待ち行列・ランナーの数などのメトリクスも出します。
 - **MCP**: `https://git.example.com/mcp` に、アクセストークンを `Authorization: Bearer` で付けてつなぎます。
+  skakapo などの AI エージェントには、管理 →「エージェント」で作るエージェント専用アカウント（ログインしない）のキーを使えます。
+  キーはいつも参照のみ（期限は `TOKEN_MAX_DAYS` まで。発行したときに一度だけ表示し、保存はハッシュだけ）で、コード検索・履歴・プルリクエスト・CI の結果を読め、
+  変更のツールは使えず一覧にも出ません。読めるのは公開・社内のリポジトリと、専用アカウントをメンバー（読み取り）に足した非公開のリポジトリです。
+  操作の記録では、専用アカウントの操作の経路が `agent-mcp`・`agent-api` になります。
   依存の新しい版と脆弱性は `get_dependencies` で読めます。
   全リポジトリの横断のコード検索は `search_code`、定義は `find_symbol`、使用箇所は `find_references` です。たとえば sbirds-lib の `NetGuard` を変える前に
   `find_references`（`name: "NetGuard"`）を呼ぶと、定義の場所・リポジトリごとの数・各サービスの使用箇所の行が返ります。

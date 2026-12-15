@@ -112,6 +112,7 @@ final class Wiring(xa: Transactor[IO],
   val api: HttpRoutes[IO] =
     new AuthRoutes(oidc, users, audit, sessions, cfg).routes <+>
       new UserRoutes(users, audit, uploads, cfg, sessions, idp).routes <+>
+      new AgentRoutes(xa, audit, cfg, sessions).routes <+>
       new HomeRoutes(repos, pulls, repoSvc, pullSvc, sessions).routes <+>
       new NotificationRoutes(notificationStore, sessions).routes <+>
       new RepoRoutes(repos, repoSvc, audit, git, mirrors, lfsStore, cfg.lfsQuotaBytes, access, sessions).routes <+>

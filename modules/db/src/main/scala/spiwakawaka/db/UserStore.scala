@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import sbirds.shared.AgentAccounts
 import spiwakawaka.core.*
 import spiwakawaka.shared.*
 
@@ -27,7 +28,11 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa) {
    * ログイン時に作成・更新する。ログイン名は初めてのときに決め、ほかの人と重なれば数字を付ける（後から変えない）。
    * IdP で止めた印も外す（ログインできたのは、IdP が使ってよいと判断したため. 管理者の disabled は変えない）。
    */
-  def upsert(sub: String, name: String, email: Option[String], avatar: Option[String]): IO[User] = tx(
+  def upsert(sub: String, name: String, email: Option[String], avatar: Option[String]): IO[User] =
+    if AgentAccounts.isAgent(sub) then IO.raiseError(new IllegalArgumentException("エージェント専用アカウントではログインできません"))
+    else upsertC(sub, name, email, avatar)
+
+  private def upsertC(sub: String, name: String, email: Option[String], avatar: Option[String]): IO[User] = tx(
     for {
       existing <- sql"select login from app_user where sub = $sub".query[String].option
       login <- existing.fold(freeLogin(Names.login(email, name)))(_.pure[ConnectionIO])
@@ -170,10 +175,10 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa) {
     } yield PrincipalsDto(us, gs)
   }
 
-  /** 管理画面の一覧。 */
+  /** 管理画面の一覧（エージェント専用アカウントは「エージェント」のタブで扱うので出さない）。 */
   def list(q: Option[String]): IO[List[AdminUserDto]] = tx {
-    val where = q.map(_.trim).filter(_.nonEmpty).map(s =>
-      fr"where u.name ilike ${Sql.containing(s)} or u.email ilike ${Sql.containing(s)} or u.login ilike ${Sql.containing(s)}"
+    val where = fr"where u.sub not like ${AgentAccounts.LikePattern}" ++ q.map(_.trim).filter(_.nonEmpty).map(s =>
+      fr"and (u.name ilike ${Sql.containing(s)} or u.email ilike ${Sql.containing(s)} or u.login ilike ${Sql.containing(s)})"
     ).getOrElse(Fragment.empty)
     (fr"""select u.id, u.name, u.login, u.email, u.avatar_url, u.is_admin, u.disabled, u.last_login_at,
                  coalesce((select array_agg(g.name order by g.name) from user_group g join group_member m on m.group_id = g.id where m.user_id = u.id), '{}'),
@@ -188,7 +193,10 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa) {
       if sets.isEmpty then findC(id).map(_.isDefined)
       else
         for {
-          n <- (fr"update app_user" ++ Sql.set(sets) ++ fr"where id = $id").update.run
+          // エージェント専用アカウントは管理者にも、ここからの変更の対象にもしない（「エージェント」のタブで扱う）
+          n <-
+          (fr"update app_user" ++ Sql.set(sets) ++
+            fr"where id = $id and sub not like ${AgentAccounts.LikePattern}").update.run
           _ <- if disabled.contains(true) then sql"delete from session where user_id = $id".update.run
           else 0.pure[ConnectionIO]
         } yield n > 0
@@ -225,7 +233,7 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa) {
   def idpRestore(sub: String): IO[Unit] = tx(idp.restore(sub)).void
 
   /** IdP（sruru）の利用者の sub の一覧（照らし合わせ用. 止めた人も含める. 自動で操作する利用者・開発用のログインの人は除く）. */
-  def idpSubs: IO[List[String]] = tx(idp.subs(List("spiwakawaka:", IdpRevokeSql.DevPrefix)))
+  def idpSubs: IO[List[String]] = tx(idp.subs(List("spiwakawaka:", IdpRevokeSql.DevPrefix, AgentAccounts.Prefix)))
 
   // ---------------------------------------------------------------- セッション
 

@@ -725,6 +725,8 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
     def context(req: Request[IO], auth: Authorization, s: AuthSession) =
       new McpCaller(api, auth, List(McpHeader -> "1"))
     def canWrite(s: AuthSession) = s.canWrite
+    // エージェント専用アカウント（キーはいつも参照のみ）には、変更するツールを一覧にも出さない
+    override def hidesDenied(s: AuthSession) = s.isAgent
     def instructions(s: AuthSession) =
       "spiwakawaka（チームの Git のホスティング）のリポジトリを読み書きするツールです。" +
         "リポジトリは 名前空間/名前 で指定します。list_repos で探し、list_tree・read_file でコードを読み、list_commits・get_commit・compare で履歴と差分を見ます。" +

@@ -4,6 +4,7 @@ import cats.effect.*
 import org.http4s.*
 import org.http4s.headers.Authorization
 import sbirds.auth.Crypto
+import sbirds.shared.AgentAccounts
 import sbirds.http.{Csrf, SessionAuthBase, SessionCookie}
 import spiwakawaka.auth.{ApiKeys, JobTokens}
 import spiwakawaka.core.*
@@ -22,7 +23,9 @@ final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig)
     t => ApiKeys.looksLike(t) || JobTokens.looksLike(t)
   ) {
 
-  private def isAdmin(u: User, gs: List[Group]) = u.isAdmin || gs.exists(g => cfg.adminGroups.contains(g.name))
+  /** 管理者か（エージェント専用アカウントは、印やグループがあっても管理者にしない）. */
+  private def isAdmin(u: User, gs: List[Group]) =
+    !AgentAccounts.isAgent(u.sub) && (u.isAdmin || gs.exists(g => cfg.adminGroups.contains(g.name)))
 
   /** アクセストークン。グループは、しばらくログインしていない人なら使わない（sruru で外された所属を使い続けないように）。 */
   private def byKey(hash: Array[Byte], mcp: Boolean, now: Instant): IO[Option[AuthSession]] =

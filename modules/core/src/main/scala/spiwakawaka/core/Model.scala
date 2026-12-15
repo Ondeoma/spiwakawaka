@@ -91,12 +91,15 @@ final case class AuthSession(user: User, groups: List[Group], isAdmin: Boolean, 
 
   def viaString: String = via match {
     case AuthVia.Session => "web"
-    case AuthVia.ApiKey(_, _, true) => "mcp"
-    case _: AuthVia.ApiKey => "api"
+    case AuthVia.ApiKey(_, _, true) => sbirds.shared.AgentAccounts.via("mcp", user.sub)
+    case _: AuthVia.ApiKey => sbirds.shared.AgentAccounts.via("api", user.sub)
     case _: AuthVia.Job => "ci"
   }
 
   def isSession: Boolean = via == AuthVia.Session
+
+  /** エージェント専用アカウント（skakapo などの AI エージェントが使う、ログインしないアカウント）か. */
+  def isAgent: Boolean = sbirds.shared.AgentAccounts.isAgent(user.sub)
 
   def scopeStrings: List[String] = via match {
     case AuthVia.ApiKey(_, s, _) => s.toList.map(_.asString).sorted
