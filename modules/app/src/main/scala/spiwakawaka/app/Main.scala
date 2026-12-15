@@ -8,6 +8,7 @@ import doobie.implicits.*
 import org.http4s.*
 import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.ember.server.EmberServerBuilder
+import sbirds.http.ServerTls.buildWithTls
 import spiwakawaka.api.*
 import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
 import spiwakawaka.db.*
@@ -163,7 +164,7 @@ object Main extends IOApp.Simple {
           .withShutdownTimeout(5.seconds)
           .withIdleTimeout(5.minutes)
           .withHttpApp(httpApp)
-          .build
+          .buildWithTls
         _ <-
           Resource.eval(sbirds.observe.Log.println(s"[spiwakawaka] listening on :${cfg.port} (${cfg.api.publicUrl})"))
       } yield ()).useForever

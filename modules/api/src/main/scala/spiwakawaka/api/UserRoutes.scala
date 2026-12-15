@@ -5,9 +5,9 @@ import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
-import org.http4s.headers.{`Content-Length`, `Content-Type`}
 import sbirds.storage.BlobStore
 import sbirds.auth.{Crypto, IdpDirectory}
+import sbirds.shared.ImageType
 import spiwakawaka.auth.ApiKeys
 import spiwakawaka.core.*
 import spiwakawaka.db.*
@@ -49,7 +49,7 @@ final class UserRoutes(users: UserStore,
   private def putMeAvatar(req: Request[IO]): IO[Response[IO]] =
     sessionOnly(req) { s =>
       val ct = RouteSupport.mediaType(req).getOrElse("")
-      if !avatarTypes(ct) then err(ErrorCode.AvatarFormatUnsupported) else storeAvatar(s, blobs, ct, req.body)
+      if !ImageType.Raster(ct) then err(ErrorCode.AvatarFormatUnsupported) else storeAvatar(s, blobs, req.body)
     }
 
   private def deleteMeAvatar(req: Request[IO]): IO[Response[IO]] =
@@ -63,14 +63,7 @@ final class UserRoutes(users: UserStore,
         blobs.get(key).flatMap {
           case None => err(ErrorCode.AvatarNotFound)
           case Some((meta, bytes)) =>
-            val mt = MediaType.parse(meta.contentType).toOption.filter(m => avatarTypes(s"${m.mainType}/${m.subType}"))
-              .getOrElse(MediaType.image.png)
-            IO.pure(Response[IO](Status.Ok).withBodyStream(bytes).putHeaders(
-              `Content-Type`(mt),
-              `Content-Length`.unsafeFromLong(meta.size),
-              "X-Content-Type-Options" -> "nosniff",
-              "Cache-Control" -> "public, max-age=86400"
-            ))
+            IO.pure(UserRoutes.avatarResponse(meta.contentType, bytes, meta.size))
         }
     }
 
@@ -141,22 +134,24 @@ final class UserRoutes(users: UserStore,
   private def getAdminStats(req: Request[IO]): IO[Response[IO]] =
     admin(req)(_ => activity.stats.flatMap(Ok(_)))
 
-  private val avatarTypes = sbirds.shared.ImageType.Raster
   private val avatarMaxBytes = 2L * 1024 * 1024
 
   /** アイコンを差し替える（URL は画像を変えるたびに変え、ブラウザのキャッシュを効かせる）。 */
   private def replaceAvatar(uid: UUID, key: Option[String]): IO[Unit] =
     users.setAvatar(uid, key, key.map(_ => s"/api/users/$uid/avatar?v=${Crypto.randomToken(6)}"))
 
-  /** 本文（画像）を一時ファイルに受け取って S3 に置く。 */
-  private def storeAvatar(s: AuthSession, store: BlobStore, ct: String, body: fs2.Stream[IO, Byte]): IO[Response[IO]] =
+  /** 本文（画像）を一時ファイルに受け取って S3 に置く（種類は送られた Content-Type ではなく、先頭のバイトで決める）。 */
+  private def storeAvatar(s: AuthSession, store: BlobStore, body: fs2.Stream[IO, Byte]): IO[Response[IO]] =
     TempUpload.receive(body, avatarMaxBytes) { (tmp, size, _) =>
       if size == 0 then err(ErrorCode.AvatarEmpty)
-      else {
-        val key = s"avatars/${s.userId}/${UUID.randomUUID()}"
-        store.put(key, tmp, ct) *> replaceAvatar(s.userId, Some(key)) *>
-          users.find(s.userId).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
-      }
+      else
+        TempUpload.imageType(tmp).flatMap {
+          case None => err(ErrorCode.AvatarFormatUnsupported)
+          case Some(detected) =>
+            val key = s"avatars/${s.userId}/${UUID.randomUUID()}"
+            store.put(key, tmp, detected) *> replaceAvatar(s.userId, Some(key)) *>
+              users.find(s.userId).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
+        }
     }.flatMap(
       _.fold(_ => err(ErrorCode.AvatarTooLarge, s"画像が大きすぎます（上限 ${Bytes.format(avatarMaxBytes)}）"), IO.pure)
     )
@@ -179,6 +174,10 @@ final class UserRoutes(users: UserStore,
 }
 
 object UserRoutes {
+
+  /** アイコンの応答（公開のリポジトリを見る人にも返すので public. nosniff・1 日のキャッシュ. CSP は付けない）。 */
+  def avatarResponse(contentType: String, bytes: fs2.Stream[IO, Byte], size: Long): Response[IO] =
+    sbirds.http.HttpParts.imageStream(contentType, bytes, size, "public, max-age=86400")
 
   /** 名前空間を作れるか（管理者、または CREATOR_GROUPS の所属。CREATOR_GROUPS が空なら全員）。 */
   def canCreateNamespace(s: AuthSession, cfg: ApiConfig): Boolean =

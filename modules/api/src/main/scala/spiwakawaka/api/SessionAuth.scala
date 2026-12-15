@@ -4,7 +4,7 @@ import cats.effect.*
 import org.http4s.*
 import org.http4s.headers.Authorization
 import sbirds.auth.Crypto
-import sbirds.http.{Csrf, HttpParts, SessionCookie}
+import sbirds.http.{Csrf, SessionAuthBase, SessionCookie}
 import spiwakawaka.auth.{ApiKeys, JobTokens}
 import spiwakawaka.core.*
 import spiwakawaka.db.*
@@ -16,26 +16,26 @@ import java.util.UUID
  * 認証: Cookie のセッション、`Authorization: Bearer <トークン>`、Git の操作は Basic（パスワードにトークン）。
  * トークンはアクセストークン（spw_）と CI のジョブのトークン（spwj_）。
  */
-final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig) {
-
-  private val cookie = new SessionCookie(cfg.cookieName, cfg.cookieSecure, cfg.sessionTtl)
+final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig)
+  extends SessionAuthBase[AuthSession](
+    new SessionCookie(cfg.cookieName, cfg.cookieSecure, cfg.sessionTtl),
+    t => ApiKeys.looksLike(t) || JobTokens.looksLike(t)
+  ) {
 
   private def isAdmin(u: User, gs: List[Group]) = u.isAdmin || gs.exists(g => cfg.adminGroups.contains(g.name))
 
   /** アクセストークン。グループは、しばらくログインしていない人なら使わない（sruru で外された所属を使い続けないように）。 */
-  private def byKey(token: String, mcp: Boolean): IO[Option[AuthSession]] = {
-    val now = Instant.now()
-    users.findKey(Crypto.sha256(token), now, cfg.groupsSince(now)).map(_.map { (u, gs, kid, scopes, _) =>
+  private def byKey(hash: Array[Byte], mcp: Boolean, now: Instant): IO[Option[AuthSession]] =
+    users.findKey(hash, now, cfg.groupsSince(now)).map(_.map { (u, gs, kid, scopes, _) =>
       AuthSession(u, gs, isAdmin(u, gs), AuthVia.ApiKey(kid, scopes.flatMap(Scope.parse).toSet, mcp))
     })
-  }
 
   /**
    * ジョブのトークン: 実行を始めた人の名前で、そのリポジトリだけを扱える（管理者の権限は持たない）。
    * 使える API は RouteSupport.jobAllowed で絞る。実行を始めた人が無効にされていれば、トークンも使えない。
    */
-  private def byJob(token: String): IO[Option[AuthSession]] =
-    jobs.byToken(Crypto.sha256(token)).flatMap {
+  private def byJob(hash: Array[Byte]): IO[Option[AuthSession]] =
+    jobs.byToken(hash).flatMap {
       case None => IO.pure(None)
       case Some(j) =>
         val via = AuthVia.Job(j.jobId, j.repoId, j.write)
@@ -51,27 +51,23 @@ final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig) {
   def asUser(id: java.util.UUID): IO[Option[AuthSession]] =
     users.withGroups(id, cfg.groupsSince(Instant.now())).map(_.map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
 
-  private def byToken(token: String, mcp: Boolean = false): IO[Option[AuthSession]] =
-    if JobTokens.looksLike(token) then byJob(token)
-    else if ApiKeys.looksLike(token) then byKey(token, mcp)
+  /** Git・パッケージの資格情報（Basic のパスワード・Bearer）のトークン。 */
+  private def byToken(token: String): IO[Option[AuthSession]] =
+    if JobTokens.looksLike(token) then byJob(Crypto.sha256(token))
+    else if ApiKeys.looksLike(token) then byKey(Crypto.sha256(token), mcp = false, Instant.now())
     else IO.pure(None)
 
-  def fromRequest(req: Request[IO]): IO[Option[AuthSession]] =
-    bearer(req) match {
-      case Some(token) =>
-        // MCP のツールは REST API を内部で呼ぶ（その印のヘッダーで、履歴の経路を mcp にする）
-        byToken(
-          token,
-          mcp = req.pathInfo.renderString.startsWith("/mcp") ||
-            req.headers.get(org.typelevel.ci.CIString(McpHeader)).isDefined
-        )
-      case None =>
-        cookie.hash(req) match {
-          case None => IO.pure(None)
-          case Some(hash) =>
-            users.findSession(hash, Instant.now()).map(_.map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
-        }
-    }
+  /** Bearer のトークン（ジョブのトークンかアクセストークン）。MCP のツールは REST API を内部で呼ぶ（その印のヘッダーで、履歴の経路を mcp にする）。 */
+  protected def findKey(hash: Array[Byte], req: Request[IO], now: Instant): IO[Option[AuthSession]] =
+    if keyOf(req).exists(JobTokens.looksLike) then byJob(hash)
+    else byKey(hash, SessionAuthBase.mcp(req, McpHeader), now)
+
+  protected def findSession(hash: Array[Byte], now: Instant): IO[Option[AuthSession]] =
+    users.findSession(hash, now).map(_.map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
+
+  protected def sessionClaims(hash: Array[Byte]): IO[Option[String]] = users.sessionClaims(hash)
+
+  protected def deleteSession(hash: Array[Byte]): IO[Unit] = users.deleteSession(hash)
 
   /**
    * Git の操作（Smart HTTP）: Basic（ユーザー名は何でもよく、パスワードにトークン）または Bearer。Cookie は使わない。
@@ -99,18 +95,9 @@ final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig) {
 
   def sameOrigin(req: Request[IO]): Boolean = Csrf.fromOwnScreen(req, csrf)
 
-  private def bearer(req: Request[IO]): Option[String] =
-    HttpParts.bearer(req).filter(t => ApiKeys.looksLike(t) || JobTokens.looksLike(t))
-
   /** claims: OIDC でログインしたときの LoginResult.sessionClaims（ID トークンそのものは持たない）. */
   def issue(user: User, claims: Option[String] = None): IO[ResponseCookie] =
     cookie.issue((hash, expires) => users.createSession(hash, user.id, expires, claims))
-
-  /** sbirds のアプリの表示名（ログインしたときにセッションに持った項目にある. トークンや開発用のログインでは空）. */
-  def appNames(req: Request[IO]): IO[Map[String, String]] = cookie.appNames(req)(users.sessionClaims)
-
-  /** セッションを消し、Cookie を消す指示を返す. */
-  def revoke(req: Request[IO]): IO[ResponseCookie] = cookie.revoke(req)(users.deleteSession)
 
   /** 実行した人が消えたジョブで使う利用者（どのリポジトリのメンバーでもない）。 */
   private val CiUser = User(new UUID(0, 0), "ci", "CI", "ci", None, None, isAdmin = false, disabled = false)
