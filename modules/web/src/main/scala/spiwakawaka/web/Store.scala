@@ -32,7 +32,8 @@ object Store {
 
   def changed(): Unit = tick := tick.v + 1
 
-  def reloadUnread(): Unit = if (me.v.isDefined) Api.notificationCount().foreach(c => unread := c.unread)
+  def reloadUnread(): Unit =
+    if (me.v.isDefined) Api.notificationCount().foreach { c => unread := c.unread; sbirds.web.Badge.set(c.unread) }
 
   private def visible = dom.document.visibilityState.toString == "visible"
 
