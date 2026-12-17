@@ -52,7 +52,9 @@ final class Wiring(xa: Transactor[IO],
   val lfsStore = new LfsStore(xa)
 
   val box = Secrets.box(cfg.appSecret, cfg.appSecretPrevious)
-  val sessions = new SessionAuth(users, ciStore, cfg)
+  // MCP の OAuth（sruru が resource を指定されて出した JWT）. リソースの URL は sruru のアプリの「MCP のリソースの URL」と同じ値
+  private val mcpResource = cfg.base + "/mcp"
+  val sessions = new SessionAuth(users, ciStore, cfg, oidc.map(new sbirds.auth.McpAccessTokens(_, mcpResource)))
   val access = new RepoAccess(repos)
   val payloads = new Payloads(cfg)
   val hooks = new HookService(hookStore, box, hookClient, cfg)
@@ -133,7 +135,10 @@ final class Wiring(xa: Transactor[IO],
       new PackageRoutes(packages, repos, users, usage, access, sessions).routes <+>
       new OAuthRoutes(new OAuthStore(xa), audit, sessions, cfg).routes
 
-  val mcp: HttpRoutes[IO] = new McpRoutes(api, sessions, cfg.publicUrl).routes
+  private val mcpOAuth = oidc.map(o =>
+    sbirds.mcp.McpServer.OAuthResource(mcpResource, o.config.issuer, List("spiwakawaka:read", "spiwakawaka:write"))
+  )
+  val mcp: HttpRoutes[IO] = new McpRoutes(api, sessions, cfg.publicUrl, mcpOAuth).routes
 
   /** パッケージのクライアント（sbt・podman など）の入口。ビルドは短い時間に多くの要求を送るので、回数の制限の外に置く。 */
   val packageRoutes: HttpRoutes[IO] =

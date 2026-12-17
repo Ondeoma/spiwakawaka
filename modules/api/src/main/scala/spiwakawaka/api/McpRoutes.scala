@@ -19,7 +19,12 @@ import spiwakawaka.shared.*
  * どのツールも内部で REST API を同じトークンで呼ぶので、権限・スコープ・履歴（経路 mcp）は REST API と同じになる。
  * 専用のツールがない操作も list_api_endpoints と call_api でできる（画面でできることはすべて）。
  */
-final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: String) extends Http4sDsl[IO] {
+/** oauth: Claude Code などに OAuth（sruru）で使わせるとき、リソースのメタデータと 401 の場所の知らせを出す. */
+final class McpRoutes(api: HttpRoutes[IO],
+                      sessions: SessionAuth,
+                      publicUrl: String,
+                      oauth: Option[McpServer.OAuthResource] = None)
+  extends Http4sDsl[IO] {
 
   // POST /mcp（JSON-RPC）と GET・DELETE /mcp（405）は sbirds.mcp.McpServer
   lazy val routes: HttpRoutes[IO] = McpServer.routes(host) <+> HttpRoutes.of[IO] {
@@ -713,7 +718,8 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
       // write_file の中身を本文で受けるので、/mcp だけ上限を大きくする
       maxBodyBytes = Some(BodyMax.Edit),
       readOnlyDenied = "参照専用のトークンでは変更できません",
-      hideDenied = false
+      hideDenied = false,
+      oauth = oauth
     )
     val tools = McpRoutes.this.tools
     // CI のジョブのトークンでは使わせない（ジョブに要る API は RouteSupport.jobAllowed のものだけ）

@@ -153,6 +153,15 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa) {
   def withGroups(userId: UUID, groupsSince: Option[Instant] = None): IO[Option[(User, List[Group])]] =
     tx(findC(userId).flatMap(_.filterNot(_.disabled).traverse(u => freshGroups(u.id, groupsSince).map(u -> _))))
 
+  /**
+   * IdP の sub の、使える利用者（無効・IdP で停止中は除く）。MCP の OAuth のトークンの持ち主を引く。
+   * エージェント専用アカウント（agent:…）・自動で操作する利用者（spiwakawaka:…）・開発用のログインの人は、IdP の利用者ではないので除く。
+   */
+  def usableIdBySub(sub: String): IO[Option[UUID]] =
+    if AgentAccounts.isAgent(sub) || sub.startsWith("spiwakawaka:") || sub.startsWith(IdpRevokeSql.DevPrefix) then
+      IO.pure(None)
+    else tx((fr"select u.id from app_user u where u.sub = $sub and" ++ UserStore.usable("u")).query[UUID].option)
+
   /** グループ（groupsSince より前から最後のログインが無ければ空）。 */
   private def freshGroups(userId: UUID, groupsSince: Option[Instant]): ConnectionIO[List[Group]] =
     groupsSince.fold(true.pure[ConnectionIO])(since =>

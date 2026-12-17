@@ -1,27 +1,47 @@
 package spiwakawaka.api
 
 import cats.effect.*
+import cats.syntax.all.*
 import org.http4s.*
 import org.http4s.headers.Authorization
-import sbirds.auth.Crypto
+import sbirds.auth.{Crypto, McpAccessTokens, McpGrant}
 import sbirds.shared.AgentAccounts
 import sbirds.http.{Csrf, SessionAuthBase, SessionCookie}
 import spiwakawaka.auth.{ApiKeys, JobTokens}
 import spiwakawaka.core.*
 import spiwakawaka.db.*
 
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.UUID
 
 /**
  * 認証: Cookie のセッション、`Authorization: Bearer <トークン>`、Git の操作は Basic（パスワードにトークン）。
  * トークンはアクセストークン（spw_）と CI のジョブのトークン（spwj_）。
+ * mcp を渡すと、sruru が MCP 用に出したアクセストークン（JWT）も Bearer で受け付ける（Claude Code などが OAuth で MCP を使うとき）。
+ * JWT は fromRequest（REST・MCP）だけで受け付け、Git・パッケージの操作（fromGit・fromPackage）では使えない。
  */
-final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig)
+final class SessionAuth(users: UserStore, jobs: CiStore, cfg: ApiConfig, mcp: Option[McpAccessTokens] = None)
   extends SessionAuthBase[AuthSession](
     new SessionCookie(cfg.cookieName, cfg.cookieSecure, cfg.sessionTtl),
     t => ApiKeys.looksLike(t) || JobTokens.looksLike(t)
   ) {
+
+  override protected def mcpTokens: Option[McpAccessTokens] = mcp
+
+  /**
+   * MCP のアクセストークンの持ち主: sub の利用者（一度 spiwakawaka にログインした人. 無効・IdP で停止中・
+   * エージェント専用アカウント・自動で操作する利用者は除く）。アクセストークンと同じ扱い（MCP 経由・スコープは read〈:write があれば write も〉・
+   * admin なし・グループは byKey と同じく、しばらくログインしていない人なら使わない）。キーの ID はクライアントの ID から作る決まった値。
+   */
+  override protected def findOAuth(g: McpGrant, req: Request[IO]): IO[Option[AuthSession]] = {
+    val now = Instant.now()
+    users.usableIdBySub(g.sub).flatMap(_.flatTraverse(users.withGroups(_, cfg.groupsSince(now)))).map(_.map { (u, gs) =>
+      val scopes = Set(Scope.Read) ++ Option.when(g.canWrite)(Scope.Write)
+      val kid = UUID.nameUUIDFromBytes(("oauth:" + g.clientId).getBytes(StandardCharsets.UTF_8))
+      AuthSession(u, gs, isAdmin(u, gs), AuthVia.ApiKey(kid, scopes, mcp = true))
+    })
+  }
 
   /** 管理者か（エージェント専用アカウントは、印やグループがあっても管理者にしない）. */
   private def isAdmin(u: User, gs: List[Group]) =
