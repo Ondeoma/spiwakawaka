@@ -69,6 +69,7 @@ def framed = bare.mapC(!_)
     <RouterLink v-if="canCreate" to="/new" class="btn small primary"><span title="新しいリポジトリ">＋</span><span class="hide-sp"> 新しいリポジトリ</span></RouterLink>
     <a v-if="Store.loggedIn.mapC(!_)" :href="loginHref" class="btn small">ログイン</a>
     <RouterLink v-if="Store.loggedIn" to="/notifications" class="ghost-link bell"><span title="通知">🔔</span><span v-if="Store.unread.mapC(_ > 0)" class="count">{{ Store.unread }}</span></RouterLink>
+    <AppSwitcher />
     <div v-if="Store.loggedIn" class="me">
       <button class="ghost me-btn" @click="s.menu := !s.menu.v"><Avatar :user="Store.mePerson.v" :size="24" /><span class="hide-sp">{{ userName }}</span> ▾</button>
       <div v-if="s.menu" class="menu-bg" @click="s.menu := false"></div>
