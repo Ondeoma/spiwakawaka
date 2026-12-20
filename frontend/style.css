@@ -97,14 +97,25 @@ html, body { margin: 0; padding: 0; }
 body {
   background: var(--bg); color: var(--fg);
   font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
-  font-size: 15px; line-height: 1.5; -webkit-text-size-adjust: 100%;
+  font-size: 15px; line-height: 1.6; -webkit-text-size-adjust: 100%;
+  /* 和文の組み方: 字間を少し空け、文節で折り返し（対応するブラウザだけ）、行頭の約物を避ける。長い英数字は欄からはみ出さないように折る */
+  letter-spacing: .02em; word-break: auto-phrase; line-break: strict; overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
+/* 見出し: 約物を詰め（palt）、行の長さをそろえる */
+h1, h2, h3, h4 { font-feature-settings: "palt"; letter-spacing: .03em; line-height: 1.35; text-wrap-style: balance; }
+/* 長い文章（説明・コミットメッセージ・Markdown）は文節で折らず、行の右を詰める */
+p, pre, .md-body, textarea { word-break: normal; }
+/* 段落: 最後の行が 1 文字だけになるのを避ける */
+p, li, dd, td, .small { text-wrap-style: pretty; }
+/* コード・入力欄は字間を空けない（桁や位置をそろえるため） */
+code, kbd, pre, .mono, .key, input, select, textarea, .code-view { letter-spacing: 0; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1 { font-size: 1.45rem; margin: .2rem 0 1rem; }
 h2 { font-size: 1.15rem; margin: 1.4rem 0 .6rem; }
 h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
 
 button, .btn {
   font: inherit; font-size: .9rem; color: inherit; background: var(--bg); border: 1px solid var(--line);
@@ -142,7 +153,9 @@ label { font-size: .88rem; }
 .hidden { display: none !important; }
 
 table.list { width: 100%; border-collapse: collapse; font-size: .88rem; }
-table.list th, table.list td { text-align: left; padding: .45rem .55rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.list th, table.list td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+/* 長いパス・名前でも表が画面の幅を越えないように、セルの中で折る */
+table.list td { overflow-wrap: anywhere; }
 table.list th { font-size: .78rem; color: var(--muted); font-weight: 600; background: var(--side); position: sticky; top: 0; }
 
 .badge { display: inline-flex; align-items: center; gap: .25em; font-size: .74rem; padding: .05rem .5rem; border-radius: 999px; background: var(--hover); color: var(--fg); white-space: nowrap; border: 1px solid transparent; }
@@ -151,6 +164,8 @@ table.list th { font-size: .78rem; color: var(--muted); font-weight: 600; backgr
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; }
+/* 枠の先頭の見出しは、上の余白を枠の内側の余白だけにする */
+.card > :is(h2, h3):first-child, .panel > :is(h2, h3):first-child, .modal > :is(h2, h3):first-child { margin-top: 0; }
 .panel { border: 1px solid var(--line); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; background: var(--bg); }
 .empty { text-align: center; color: var(--muted); padding: 2rem 1rem; }
 
@@ -185,7 +200,11 @@ table.list th { font-size: .78rem; color: var(--muted); font-weight: 600; backgr
 .page.narrow { max-width: 860px; }
 
 @media (max-width: 720px) {
-  body { font-size: 14px; }
+  body { font-size: 14.5px; }
+  h1 { font-size: 1.3rem; }
+  h2 { font-size: 1.1rem; }
+  /* 16px 未満の入力欄は、iPhone で触れたときに画面が拡大されるので、16px にする */
+  input, select, textarea { font-size: 16px; }
   .page { padding: .8rem .8rem 4rem; }
   .hide-sp { display: none !important; }
   /* タブが収まらないときは右端をぼかし、横にずらせることを示す */
@@ -225,6 +244,10 @@ header a.logo { flex: none; text-decoration: none; }
 .crumbs span.cur { font-weight: 700; }
 
 .toolbar { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: .6rem 0 .8rem; }
+/* パンくずは、ボタンに押されて細くなるときは 1 行を使う */
+.toolbar > .crumbs { flex: 1 1 16rem; }
+/* 狭い画面で横にずらして見る表 */
+.scroll-x { overflow-x: auto; }
 
 tr.selected td { background: var(--accent-weak) !important; }
 

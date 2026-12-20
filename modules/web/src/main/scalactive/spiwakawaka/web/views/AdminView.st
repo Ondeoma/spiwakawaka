@@ -59,7 +59,7 @@ def runCmd(s: State) = computed {
   s"SPW_URL=${serverUrl.v} SPW_REG_TOKEN=${s.created.v.getOrElse("<登録トークン>")} SPW_RUNNER_LABELS=podman java -jar spiwakawaka-runner.jar"
 }
 def statLine(s: State) = s.stats.mapC(_.map(x =>
-  s"ユーザー ${x.users} ・ 名前空間 ${x.namespaces} ・ リポジトリ ${x.repos}（${Fmt.bytes(x.bytes)}） ・ オープンなプルリクエスト ${x.openPulls} ・ 接続中のランナー ${x.runners} ・ 待ちのジョブ ${x.queuedJobs}"
+  s"ユーザー ${x.users} ・ 名前空間 ${x.namespaces} ・ リポジトリ ${x.repos}（${Fmt.bytes(x.bytes)}） ・ オープンなプルリクエスト ${x.openPulls} ・ 接続中のランナー ${x.runners} ・ 待ちのジョブ ${x.queuedJobs}"
 ).getOrElse(""))
 </script>
 

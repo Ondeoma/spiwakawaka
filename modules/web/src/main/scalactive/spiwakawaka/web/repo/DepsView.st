@@ -41,13 +41,13 @@ def error(s: State) = s.d.mapC(_.flatMap(_.error).getOrElse(""))
 def status(s: State) = s.d.mapC(_.fold("") { d =>
   val last = d.checkedAt.fold("まだ確かめていません")(t => s"最後に確かめたのは ${Fmt.ago(t)}")
   val at = d.sha.fold("")(x => s"（${x.take(8)}）")
-  val next = d.nextAt.fold("")(t => s" ・ 次は ${Fmt.dateTime(t)} ごろ")
+  val next = d.nextAt.fold("")(t => s" ・ 次は ${Fmt.dateTime(t)} ごろ")
   s"$last$at$next"
 })
 def summary(s: State) = s.d.mapC(_.fold("") { d =>
   val bySev = Severity.all.map(x => x -> d.vulns.count(_.severity == x)).filter(_._2 > 0)
   val v = if (d.vulns.isEmpty) "脆弱性は見つかっていません" else s"脆弱性 ${d.vulns.size} 件（" + bySev.map((k, n) => s"${Severity.label(k)} $n").mkString("・") + "）"
-  s"依存 ${d.deps.size} 件 ・ 新しい版あり ${d.deps.count(_.latest.isDefined)} 件 ・ $v"
+  s"依存 ${d.deps.size} 件 ・ 新しい版あり ${d.deps.count(_.latest.isDefined)} 件 ・ $v"
 })
 def sevClass(v: VulnDto): String = "badge sev-" + v.severity
 def fixedText(v: VulnDto): String = v.fixed.headOption.fold("直る版はまだありません")(f => s"$f で直る")

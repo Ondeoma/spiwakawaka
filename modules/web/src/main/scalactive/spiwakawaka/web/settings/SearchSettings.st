@@ -36,7 +36,7 @@ def when(r: SearchRefDto): String = r.indexedAt.map(t => Fmt.dateTime(t)).getOrE
 <template>
   <p class="small muted">既定のブランチの先頭のファイルを、全リポジトリの横断のコード検索（文字列・定義・使用箇所）の索引にします。push で変わったファイルだけを入れ替えます。
     <code>target/</code>・<code>node_modules/</code>・<code>dist/</code> などの生成物と、大きいファイル・バイナリは中身を入れません。</p>
-  <table class="refs">
+  <div class="scroll-x"><table class="refs">
     <thead><tr><th>ブランチ</th><th>状態</th><th>コミット</th><th>ファイル</th><th>定義</th><th>作った時刻</th></tr></thead>
     <tbody>
       <tr v-for="r in refs(s)" :key="r.branch">
@@ -48,7 +48,7 @@ def when(r: SearchRefDto): String = r.indexedAt.map(t => Fmt.dateTime(t)).getOrE
         <td class="small">{{ when(r) }}</td>
       </tr>
     </tbody>
-  </table>
+  </table></div>
   <form class="form" @submit.prevent="save(s, props)">
     <label><span>既定のブランチのほかに索引にするブランチ（1 行に 1 つ。10 個まで。例: <code>release/2.x</code>）</span>
       <textarea v-model="s.branches" rows="3" class="mono"></textarea>
@@ -60,6 +60,7 @@ def when(r: SearchRefDto): String = r.indexedAt.map(t => Fmt.dateTime(t)).getOrE
 
 <style scoped>
 .refs { width: 100%; border-collapse: collapse; margin: .6rem 0 1rem; font-size: .9rem; }
+.refs th { white-space: nowrap; }
 .refs th, .refs td { text-align: left; padding: .35rem .4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .form { display: grid; gap: .7rem; }
 .form label { display: grid; gap: .25rem; }

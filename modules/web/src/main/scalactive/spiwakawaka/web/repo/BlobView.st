@@ -127,7 +127,7 @@ def commit(s: State, props: Props, delete: Boolean): Unit = {
 def remove(s: State, props: Props): Unit = Dialog.confirm(s"${name(props)} を消すコミットを作りますか？", "消す")(commit(s, props, true))
 
 def info(s: State) = s.blob.mapC(_.map(b =>
-  b.lfs.fold(Fmt.bytes(b.size) + b.language.map(" ・ " + _).getOrElse(""))(l => Fmt.bytes(l.size) + " ・ Git LFS")).getOrElse(""))
+  b.lfs.fold(Fmt.bytes(b.size) + b.language.map(" ・ " + _).getOrElse(""))(l => Fmt.bytes(l.size) + " ・ Git LFS")).getOrElse(""))
 /** 本文を出さないもの（バイナリ・Git LFS のファイル）。 */
 def binary(s: State) = s.blob.mapC(_.exists(b => b.binary || b.text.isEmpty || b.lfs.nonEmpty))
 def plainBinary(s: State) = s.blob.mapC(_.exists(b => (b.binary || b.text.isEmpty) && b.lfs.isEmpty))

@@ -32,7 +32,7 @@ def jobLine(j: WorkflowJobDto): String =
     Option.when(j.runsOn.nonEmpty)(s"runs-on: ${j.runsOn.mkString("、")}") ++
     Option.when(j.secrets.nonEmpty)(s"secrets: ${j.secrets.mkString("、")}") ++
     j.cache.map(c => s"cache: $c") ++
-    Option.when(j.artifacts.nonEmpty)(s"artifacts: ${j.artifacts.mkString("、")}")).mkString(" ・ ")
+    Option.when(j.artifacts.nonEmpty)(s"artifacts: ${j.artifacts.mkString("、")}")).mkString(" ・ ")
 
 val full = """name: build
   |on:
@@ -167,10 +167,10 @@ val conds: List[(String, String)] = List(
       ファイルごとに 1 つのワークフローになり、push・プルリクエスト・タグ・手動・定期実行のきっかけで、合うものが動きます。
       ジョブはランナーの上の、コンテナ（podman）で動きます。</p>
     <nav class="toc small">
-      <a href="#check">事前チェック</a> ・ <a href="#min">最小の例</a> ・ <a href="#all">ひととおりの例</a> ・ <a href="#name">name</a> ・ <a href="#on">on</a> ・
-      <a href="#jobs">jobs</a> ・ <a href="#steps">steps</a> ・ <a href="#if">if</a> ・ <a href="#matrix">matrix</a> ・
-      <a href="#cache">cache</a> ・ <a href="#artifacts">artifacts</a> ・ <a href="#env">環境変数</a> ・ <a href="#runtime">動く環境</a> ・
-      <a href="#result">結果</a> ・ <a href="#errors">誤りのとき</a>
+      <a href="#check">事前チェック</a> ・ <a href="#min">最小の例</a> ・ <a href="#all">ひととおりの例</a> ・ <a href="#name">name</a> ・ <a href="#on">on</a> ・
+      <a href="#jobs">jobs</a> ・ <a href="#steps">steps</a> ・ <a href="#if">if</a> ・ <a href="#matrix">matrix</a> ・
+      <a href="#cache">cache</a> ・ <a href="#artifacts">artifacts</a> ・ <a href="#env">環境変数</a> ・ <a href="#runtime">動く環境</a> ・
+      <a href="#result">結果</a> ・ <a href="#errors">誤りのとき</a>
     </nav>
 
     <h2 id="check">事前チェック</h2>
@@ -182,7 +182,7 @@ val conds: List[(String, String)] = List(
       <p v-if="ng(s)" class="error">読めません: {{ res(s).v.error.getOrElse("") }}</p>
       <div v-if="ok(s)" class="panel">
         <p><b>読めました</b>（名前: {{ res(s).v.name.getOrElse("") }}）</p>
-        <p class="small"><b>起動の条件</b>: {{ if (res(s).v.triggers.isEmpty) "（なし）" else res(s).v.triggers.mkString(" ・ ") }}</p>
+        <p class="small"><b>起動の条件</b>: {{ if (res(s).v.triggers.isEmpty) "（なし）" else res(s).v.triggers.mkString(" ・ ") }}</p>
         <table class="list">
           <tbody>
             <tr v-for="j in res(s).v.jobs"><th><code>{{ j.name }}</code></th><td class="small">{{ jobLine(j) }}</td></tr>

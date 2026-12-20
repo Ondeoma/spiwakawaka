@@ -29,9 +29,8 @@ def body(s: State) = s.detail.mapC(_.map(d => Fmt.withTaskLinks(d.commit.message
   <template v-if="s.detail.mapC(_.isDefined)">
     <div class="panel">
       <pre class="msg"><template v-for="p in body(s)"><a v-if="p._2.isDefined" :href='p._2.getOrElse("")' target="_blank" class="task">{{ p._1 }}</a><template v-else>{{ p._1 }}</template></template></pre>
-      <div class="small muted">{{ c(s).v.map(x => s"${x.author.name} ・ ${Fmt.dateTime(x.author.at)}").getOrElse("") }}
-        ・ <code>{{ props.sha }}</code>
-        <template v-for="p in c(s).v.map(_.parents).getOrElse(Nil)"> ・ 親 <RouterLink :to="Paths.commit(props.full, p)"><code>{{ p.take(10) }}</code></RouterLink></template>
+      <div class="small muted">{{ c(s).v.map(x => s"${x.author.name} ・ ${Fmt.dateTime(x.author.at)}").getOrElse("") }} ・ <code>{{ props.sha }}</code>
+        <template v-for="p in c(s).v.map(_.parents).getOrElse(Nil)"> ・ 親 <RouterLink :to="Paths.commit(props.full, p)"><code>{{ p.take(10) }}</code></RouterLink></template>
       </div>
       <div class="statuses">
         <span v-for="st in s.detail.v.map(_.statuses).getOrElse(Nil)" :class="Fmt.stateClass(st.state)">

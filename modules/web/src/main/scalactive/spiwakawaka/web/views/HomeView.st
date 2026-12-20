@@ -39,7 +39,7 @@ def evText(e: EventDto): String = Events.describe(e)
         <ul class="plain">
           <li v-for="p in pulls(s)" :key="p.pull.id">
             <RouterLink :to="Paths.pull(p.repo, p.pull.number)">{{ p.pull.title }}</RouterLink>
-            <div class="small muted">{{ p.repo }} #{{ p.pull.number }} ・ {{ Fmt.ago(p.pull.updatedAt) }}</div>
+            <div class="small muted">{{ p.repo }} #{{ p.pull.number }} ・ {{ Fmt.ago(p.pull.updatedAt) }}</div>
           </li>
           <li v-if="pulls(s).mapC(_.isEmpty)" class="empty">ありません</li>
         </ul>
@@ -49,7 +49,7 @@ def evText(e: EventDto): String = Events.describe(e)
         <ul class="plain">
           <li v-for="e in events(s)" :key="e.id" class="small">
             <RouterLink :to="Paths.repo(e.repo)">{{ e.repo }}</RouterLink> {{ evText(e) }}
-            <span class="muted">{{ Fmt.ago(e.at) }}</span>
+            <div class="muted">{{ Fmt.ago(e.at) }}</div>
           </li>
           <li v-if="events(s).mapC(_.isEmpty)" class="empty">ありません</li>
         </ul>
@@ -61,8 +61,11 @@ def evText(e: EventDto): String = Events.describe(e)
 <style scoped>
 .home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1.5rem; }
 .head { align-items: center; }
-.filter { width: 14rem; }
+.filter { width: 14rem; max-width: 50%; }
 .plain { list-style: none; margin: 0; padding: 0; }
-.plain li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.plain li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.plain li:last-child { border-bottom: none; }
+.head h1 { margin: 0; }
+.head { margin-bottom: 1rem; }
 @media (max-width: 900px) { .home { grid-template-columns: 1fr; } }
 </style>

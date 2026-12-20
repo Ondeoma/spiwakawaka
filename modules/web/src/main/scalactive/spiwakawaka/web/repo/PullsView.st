@@ -36,7 +36,7 @@ def chip(s: State, v: String) = Ui.active(s.state, v, "chip")
           <RouterLink :to="Paths.pull(props.full, p.number)" class="ttl">{{ p.title }}</RouterLink>
           <span v-if="p.draft" class="badge">下書き</span>
           <span v-if="p.status.isDefined" :class='Fmt.stateClass(p.status.getOrElse(""))'>CI {{ Fmt.stateLabel(p.status.getOrElse("")) }}</span>
-          <div class="small muted">#{{ p.number }} ・ {{ p.sourceBranch }} → {{ p.targetBranch }} ・ {{ p.author.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(p.updatedAt) }}</div>
+          <div class="small muted">#{{ p.number }} ・ {{ p.sourceBranch }} → {{ p.targetBranch }} ・ {{ p.author.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(p.updatedAt) }}</div>
         </td>
         <td class="right small muted nowrap"><template v-if="p.approvals > 0">✔ {{ p.approvals }} </template>💬 {{ p.comments }}</td>
       </tr>

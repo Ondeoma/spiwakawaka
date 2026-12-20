@@ -74,7 +74,7 @@ def existing = computed { s"git remote add origin ${cloneUrl.v}\ngit push -u ori
     <div v-if="last(s).mapC(_.isDefined)" class="last small">
       <b>{{ last(s).v.map(_.author.name).getOrElse("") }}</b>
       <RouterLink :to="Paths.commit(props.full, last(s).v.map(_.sha).getOrElse(&quot;&quot;))">{{ last(s).v.map(_.title).getOrElse("") }}</RouterLink>
-      <span class="muted">{{ last(s).v.map(c => c.shortSha + " ・ " + Fmt.ago(c.author.at)).getOrElse("") }}</span>
+      <span class="muted">{{ last(s).v.map(c => c.shortSha + " ・ " + Fmt.ago(c.author.at)).getOrElse("") }}</span>
     </div>
     <table class="list files">
       <tbody>

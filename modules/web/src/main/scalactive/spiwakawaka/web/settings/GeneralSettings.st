@@ -103,8 +103,8 @@ def isMirror(s: State) = s.mirror.mapC(_.nonEmpty)
 def mirrorStatus(s: State) = s.mirror.mapC(_.fold("") { m =>
   val last = m.lastSyncedAt.map(t => s"最後に取ってきたのは ${Fmt.ago(t)}").getOrElse("まだ取ってきていません")
   val every = m.intervalMinutes.fold("1 回だけの取り込み")(i => s"$i 分ごと")
-  val next = m.nextAt.map(t => s" ・ 次は ${Fmt.dateTime(t)} ごろ").getOrElse("")
-  s"$every ・ $last$next"
+  val next = m.nextAt.map(t => s" ・ 次は ${Fmt.dateTime(t)} ごろ").getOrElse("")
+  s"$every ・ $last$next"
 })
 def mirrorNote(s: State) = s.mirror.mapC(m =>
   if (m.exists(_.intervalMinutes.isDefined)) "ミラーのあいだは push できません。"
@@ -161,7 +161,7 @@ def lastGc = Store.repo.mapC(_.flatMap(_.lastGcAt).map(Fmt.ago).getOrElse("ま�
 
   <div class="card">
     <h3>ガーベッジコレクション</h3>
-    <p class="small muted">大きさ {{ size }} ・ 最後の GC {{ lastGc }}。届かなくなったオブジェクトは 1 日おいてから捨てます（夜間にも自動で実行します）。</p>
+    <p class="small muted">大きさ {{ size }} ・ 最後の GC {{ lastGc }}。届かなくなったオブジェクトは 1 日おいてから捨てます（夜間にも自動で実行します）。</p>
     <div class="row"><button @click="runGc(s, props)">いま実行する</button><span class="small">{{ s.gc }}</span></div>
   </div>
 

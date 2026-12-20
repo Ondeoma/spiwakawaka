@@ -25,7 +25,7 @@ def shown(s: State) = computed {
 
 <template>
   <div class="page">
-    <div class="row"><h1 class="grow">リポジトリの一覧</h1><input type="search" v-model="s.q" placeholder="名前・説明で絞り込む"></div>
+    <div class="row head"><h1>リポジトリの一覧</h1><input type="search" v-model="s.q" placeholder="名前・説明で絞り込む"></div>
     <div class="chips ns">
       <RouterLink v-for="n in s.namespaces" :key="n.id" :to='"/" + n.name' class="chip">{{ n.name }} <span class="muted">{{ n.repos }}</span></RouterLink>
     </div>
@@ -35,4 +35,8 @@ def shown(s: State) = computed {
 
 <style scoped>
 .ns { margin: .4rem 0 1rem; }
+/* 見出しは折らず、絞り込みの欄を残りの幅に合わせる */
+.head { margin-bottom: 1rem; }
+.head h1 { flex: 1 0 auto; margin: 0; }
+.head input { flex: 0 1 18rem; min-width: 8rem; }
 </style>

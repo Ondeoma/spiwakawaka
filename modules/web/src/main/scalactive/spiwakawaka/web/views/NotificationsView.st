@@ -55,7 +55,7 @@ def tab(s: State, v: Boolean) = s.unread.mapC(u => if (u == v) "active" else "")
         <span class="ic">{{ icon(n.kind) }}</span>
         <div class="grow">
           <div class="t">{{ n.title }}</div>
-          <div class="small muted">{{ n.actor.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(n.createdAt) }}</div>
+          <div class="small muted">{{ n.actor.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(n.createdAt) }}</div>
         </div>
       </li>
     </ul>

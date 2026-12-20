@@ -86,7 +86,7 @@ def has(s: State, e: String) = s.events.mapC(_.contains(e))
     <div class="row">
       <span :class="statusClass(h.lastStatus)">{{ h.lastStatus.map(_.toString).getOrElse("—") }}</span>
       <span class="grow"><b>{{ kindLabel(h.kind) }}</b> <code>{{ h.url }}</code> <span v-if="!h.active" class="badge st-muted">止めている</span>
-        <div class="small muted">{{ h.events.map(HookEvent.label).mkString(" ・ ") }}</div></span>
+        <div class="small muted">{{ h.events.map(HookEvent.label).mkString(" ・ ") }}</div></span>
       <button class="small" @click="ping(s, props, h)">試す</button>
       <button class="small" @click="show(s, props, h)">記録</button>
       <button class="small" @click="edit(s, Some(h))">変える</button>

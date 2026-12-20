@@ -184,7 +184,7 @@ val methods = List("merge" -> "マージコミットを作る", "squash" -> "1 �
       <span :class="stateBadge(s)">{{ stateText(s) }}</span>
       <span class="small">{{ p(s).v.flatMap(_.author).map(_.name).getOrElse("") }} が
         <RouterLink :to='Paths.tree(props.full, p(s).v.map(_.sourceBranch).getOrElse(""))'><code>{{ p(s).v.map(_.sourceBranch).getOrElse("") }}</code></RouterLink> を
-        <code>{{ p(s).v.map(_.targetBranch).getOrElse("") }}</code> へ ・ {{ Fmt.ago(p(s).v.get.createdAt) }}</span>
+        <code>{{ p(s).v.map(_.targetBranch).getOrElse("") }}</code> へ ・ {{ Fmt.ago(p(s).v.get.createdAt) }}</span>
       <span v-for="t in tasks(s)" class="task"><a v-if="t._2.isDefined" :href='t._2.getOrElse("")' target="_blank">{{ t._1 }}</a><template v-else>{{ t._1 }}</template></span>
     </div>
     <nav class="tabs">
@@ -264,7 +264,7 @@ val methods = List("merge" -> "マージコミットを作る", "squash" -> "1 �
       <tbody>
         <tr v-for="c in commits(s)" :key="c.sha">
           <td><RouterLink :to="Paths.commit(props.full, c.sha)">{{ c.title }}</RouterLink>
-            <div class="small muted">{{ c.author.name }} ・ {{ Fmt.ago(c.author.at) }}</div></td>
+            <div class="small muted">{{ c.author.name }} ・ {{ Fmt.ago(c.author.at) }}</div></td>
           <td class="right"><code class="small">{{ c.shortSha }}</code></td>
         </tr>
       </tbody>

@@ -42,7 +42,7 @@ def cls(s: State, i: Int) = s.sel.mapC(x => if (x == i) "sel" else "")
   <Modal :onClose="props.onClose" :wide="true">
     <div class="finder">
       <input type="text" v-model="s.q" placeholder="ファイル名で探す（例: routes.scala）" autofocus @keydown="key(s, props, event)">
-      <p class="small muted">{{ props.at }} ・ {{ s.paths.v.size }} ファイル<template v-if="s.truncated"> （多いので先頭だけ）</template></p>
+      <p class="small muted">{{ props.at }} ・ {{ s.paths.v.size }} ファイル<template v-if="s.truncated"> （多いので先頭だけ）</template></p>
       <ul>
         <li v-for="h in hits(s).v.zipWithIndex" :key="h._1" :class="cls(s, h._2)" @click="open(props, h._1)" @mouseenter="s.sel := h._2"><code>{{ h._1 }}</code></li>
       </ul>

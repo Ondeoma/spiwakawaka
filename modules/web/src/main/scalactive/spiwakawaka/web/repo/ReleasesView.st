@@ -100,12 +100,12 @@ def heading(r: ReleaseDto): String = if (r.title.nonEmpty) r.title else r.tag
       <label v-if="Store.canWrite" class="btn small">添付する<input type="file" multiple hidden @change="attach(s, props, r, event)"></label>
       <button v-if="Store.canWrite" class="danger small" @click="remove(s, props, r)">消す</button>
     </div>
-    <p class="small muted">{{ r.author.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(r.publishedAt.getOrElse(r.createdAt)) }}
-      <template v-if="r.sha.isDefined"> ・ <RouterLink :to="Paths.commit(props.full, r.sha.getOrElse(&quot;&quot;))"><code>{{ r.sha.getOrElse("").take(10) }}</code></RouterLink></template></p>
+    <p class="small muted">{{ r.author.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(r.publishedAt.getOrElse(r.createdAt)) }}
+      <template v-if="r.sha.isDefined"> ・ <RouterLink :to="Paths.commit(props.full, r.sha.getOrElse(&quot;&quot;))"><code>{{ r.sha.getOrElse("").take(10) }}</code></RouterLink></template></p>
     <pre v-if="r.body.nonEmpty" class="body">{{ r.body }}</pre>
     <ul class="assets">
       <li v-for="a in r.assets" :key="a.id">
-        <a :href="a.url" download>{{ a.name }}</a> <span class="small muted">{{ Fmt.bytes(a.size) }} ・ {{ a.downloads }} 回</span>
+        <a :href="a.url" download>{{ a.name }}</a> <span class="small muted">{{ Fmt.bytes(a.size) }} ・ {{ a.downloads }} 回</span>
         <button v-if="Store.canWrite" class="ghost small" @click="removeAsset(s, props, r, a)">✕</button>
       </li>
     </ul>

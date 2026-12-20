@@ -18,7 +18,7 @@ def updated(r: RepoDto): String = Fmt.ago(r.pushedAt.getOrElse(r.updatedAt))
         <span v-if="r.archived" class="badge">アーカイブ</span>
       </div>
       <div v-if="r.description.nonEmpty" class="small">{{ r.description }}</div>
-      <div class="small muted">更新 {{ updated(r) }}<template v-if="r.openPulls > 0"> ・ オープンなプルリクエスト {{ r.openPulls }}</template></div>
+      <div class="small muted">更新 {{ updated(r) }}<template v-if="r.openPulls > 0"> ・ オープンなプルリクエスト {{ r.openPulls }}</template></div>
     </li>
     <li v-if="props.repos.mapC(_.isEmpty)" class="empty">{{ props.empty }}</li>
   </ul>

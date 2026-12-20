@@ -19,8 +19,8 @@ def badge(p: PackageDto): String = "badge vis-" + p.visibility
       </div>
       <div v-if="p.description.nonEmpty" class="small">{{ p.description }}</div>
       <div class="small muted">
-        <template v-if="p.latest.isDefined">最新 <code>{{ p.latest.getOrElse("") }}</code> ・ </template>{{ p.versions }} 版 ・ {{ Fmt.bytes(p.size) }} ・ 更新 {{ Fmt.ago(p.updatedAt) }}
-        <template v-if="p.repo.isDefined"> ・ <RouterLink :to='Paths.repo(p.repo.getOrElse(""))'>{{ p.repo.getOrElse("") }}</RouterLink></template>
+        <template v-if="p.latest.isDefined">最新 <code>{{ p.latest.getOrElse("") }}</code> ・ </template>{{ p.versions }} 版 ・ {{ Fmt.bytes(p.size) }} ・ 更新 {{ Fmt.ago(p.updatedAt) }}
+        <template v-if="p.repo.isDefined"> ・ <RouterLink :to='Paths.repo(p.repo.getOrElse(""))'>{{ p.repo.getOrElse("") }}</RouterLink></template>
       </div>
     </li>
     <li v-if="props.packages.mapC(_.isEmpty)" class="empty">{{ props.empty }}</li>

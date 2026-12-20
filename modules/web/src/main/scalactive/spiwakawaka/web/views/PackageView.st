@@ -120,7 +120,7 @@ def isPublic(s: State) = pkg(s).mapC(_.exists(_.visibility == "public"))
                 <span v-for="t in v.tags" class="badge">{{ t }}</span></td>
               <td class="small muted hide-sp">{{ v.author.map(_.name).getOrElse("") }}</td>
               <td class="small muted nowrap">{{ Fmt.ago(v.updatedAt) }}</td>
-              <td class="small muted right nowrap">{{ v.files.size }} ファイル ・ {{ Fmt.bytes(v.size) }}</td>
+              <td class="small muted right nowrap">{{ v.files.size }} ファイル ・ {{ Fmt.bytes(v.size) }}</td>
               <td class="right"><button v-if="isAdmin(s)" class="ghost small" title="この版を消す" aria-label="この版を消す" @click="removeVersion(s, props, v.version)">✕</button></td>
             </tr>
             <tr v-if="s.open.mapC(_ == v.version)">
@@ -128,7 +128,7 @@ def isPublic(s: State) = pkg(s).mapC(_.exists(_.visibility == "public"))
                 <ul class="files">
                   <li v-for="f in v.files" :key="f.name">
                     <a :href="f.url" :title="f.name" download>{{ short(f.name) }}</a>
-                    <span class="small muted">{{ Fmt.bytes(f.size) }} ・ ダウンロード {{ f.downloads }} 回<template v-if="!digestOnly(f)"> ・ <a href="#" class="mono muted" title="SHA-256 をコピー" @click.prevent="Dom.copy(f.sha256, &quot;SHA-256 をコピーしました&quot;)">sha256:{{ f.sha256.take(12) }}</a></template></span>
+                    <span class="small muted">{{ Fmt.bytes(f.size) }} ・ ダウンロード {{ f.downloads }} 回<template v-if="!digestOnly(f)"> ・ <a href="#" class="mono muted" title="SHA-256 をコピー" @click.prevent="Dom.copy(f.sha256, &quot;SHA-256 をコピーしました&quot;)">sha256:{{ f.sha256.take(12) }}</a></template></span>
                   </li>
                 </ul>
               </td>

@@ -67,7 +67,7 @@ def noImport(s: State) = s.imp.mapC(!_)
     <h1>新しいリポジトリ</h1>
     <section class="panel">
       <form @submit.prevent="create(s)">
-        <div class="row">
+        <div class="row nsrow">
           <label class="field"><span>名前空間</span>
             <select v-model="s.ns"><option v-for="n in s.namespaces" :key="n.id" :value="n.name" :selected="s.ns.mapC(_ == n.name)">{{ n.name }}</option></select></label>
           <span class="slash">/</span>
@@ -111,6 +111,12 @@ def noImport(s: State) = s.imp.mapC(!_)
 
 <style scoped>
 .slash { font-size: 1.4rem; padding-top: 1.2rem; color: var(--muted); }
+/* 狭い画面では、名前空間とリポジトリの名前を縦に並べる（横に並べると名前の欄が細くなる） */
+@media (max-width: 720px) {
+  .nsrow { flex-direction: column; align-items: stretch; gap: 0; }
+  .nsrow .slash { display: none; }
+  .nsrow select { width: 100%; }
+}
 .radio { display: block; margin: .2rem 0; }
 .check { padding-top: 1.4rem; }
 .check-line { display: block; margin: .6rem 0; }

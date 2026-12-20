@@ -70,7 +70,7 @@ def jobClass(s: State, j: JobDto) = s.job.mapC(x => if (x.contains(j.id)) "job a
 def running(s: State) = s.run.mapC(_.exists(r => Fmt.isActive(r.state)))
 def finished(s: State) = running(s).mapC(!_)
 def head(s: State) = s.run.mapC(_.map(x => s"${x.name} #${x.number}").getOrElse(""))
-def sub(s: State) = s.run.mapC(_.map(x => s"${x.title} ・ ${x.ref} ・ ${x.sha.take(10)} ・ ${x.actor.map(_.name).getOrElse("")}").getOrElse(""))
+def sub(s: State) = s.run.mapC(_.map(x => s"${x.title} ・ ${x.ref} ・ ${x.sha.take(10)} ・ ${x.actor.map(_.name).getOrElse("")}").getOrElse(""))
 def runState(s: State) = s.run.mapC(_.map(_.state).getOrElse(""))
 </script>
 
@@ -85,8 +85,8 @@ def runState(s: State) = s.run.mapC(_.map(_.state).getOrElse(""))
     <ul class="jobs">
       <li v-for="j in jobs(s)" :key="j.id" :class="jobClass(s, j)" @click="pick(s, props, j.id)">
         <span :class="Fmt.stateClass(j.state)">{{ Fmt.stateLabel(j.state) }}</span> {{ j.name }}
-        <div class="small muted">{{ j.image }}<template v-if="j.runner.isDefined"> ・ {{ j.runner.getOrElse("") }}</template>
-          <template v-if="j.finishedAt.isDefined"> ・ {{ Fmt.duration(j.startedAt, j.finishedAt) }}</template></div>
+        <div class="small muted">{{ j.image }}<template v-if="j.runner.isDefined"> ・ {{ j.runner.getOrElse("") }}</template>
+          <template v-if="j.finishedAt.isDefined"> ・ {{ Fmt.duration(j.startedAt, j.finishedAt) }}</template></div>
       </li>
     </ul>
     <pre class="log">{{ s.log }}</pre>
@@ -96,7 +96,7 @@ def runState(s: State) = s.run.mapC(_.map(_.state).getOrElse(""))
     <ul>
       <li v-for="a in s.artifacts" :key="a.name">
         <a :href="Api.artifactUrl(props.full, props.n, a.name)" download>{{ a.name }}.tgz</a>
-        <span class="small muted">{{ a.job }} ・ {{ Fmt.bytes(a.size) }} ・ {{ Fmt.dateTime(a.expiresAt) }} まで</span>
+        <span class="small muted">{{ a.job }} ・ {{ Fmt.bytes(a.size) }} ・ {{ Fmt.dateTime(a.expiresAt) }} まで</span>
       </li>
     </ul>
   </div>

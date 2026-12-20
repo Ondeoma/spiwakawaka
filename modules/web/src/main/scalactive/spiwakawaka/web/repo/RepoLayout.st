@@ -146,7 +146,14 @@ def commitsHref(props: Props) = Store.repo.mapC(r => Paths.commits(full(props), 
 </template>
 
 <style scoped>
-.repo-head { padding: .8rem 1.2rem 0; border-bottom: 1px solid var(--line); background: var(--side); }
+.repo-head { padding: .8rem 0 0; border-bottom: 1px solid var(--line); background: var(--side); }
+/* 帯は画面の幅いっぱい、中身は下の本体（.page）と左右の端をそろえる */
+.repo-head > * { max-width: 1200px; margin-left: auto; margin-right: auto; padding-left: 1.2rem; padding-right: 1.2rem; }
+.repo-head > .tabs { padding-left: .4rem; }
+@media (max-width: 720px) {
+  .repo-head > * { padding-left: .8rem; padding-right: .8rem; }
+  .repo-head > .tabs { padding-left: .2rem; padding-right: 2rem; }
+}
 .title { display: flex; align-items: center; gap: .45rem; font-size: 1.2rem; flex-wrap: wrap; }
 .nm { font-weight: 800; }
 .spacer { flex: 1; }
@@ -155,11 +162,11 @@ def commitsHref(props: Props) = Store.repo.mapC(r => Paths.commits(full(props), 
 .rsearch input { width: 12rem; font-size: .85rem; }
 kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 .3rem; font-size: .75rem; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem; }
-.desc { margin: .3rem 0 0; }
+.desc { margin-top: .3rem; margin-bottom: 0; }
 .notice { display: flex; align-items: center; gap: .5rem; margin: .8rem 1.2rem 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--accent-weak); }
 .spin { width: .9rem; height: .9rem; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.tabs { margin: .5rem 0 0; border-bottom: none; }
+.tabs { margin-top: .5rem; margin-bottom: 0; border-bottom: none; }
 .code-grid { display: flex; gap: 1rem; align-items: flex-start; }
 .code-main { flex: 1; min-width: 0; }
 .count { background: var(--line); border-radius: 999px; padding: 0 .45rem; font-size: .75rem; }

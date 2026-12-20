@@ -8,7 +8,8 @@ object Fmt {
   // 日時の表示（2026/11/15 09:30・「3分前」）は sbirds-lib
   export sbirds.web.Dates.{ago, dateTime}
 
-  def bytes(n: Long): String = Bytes.format(n)
+  /** 大きさ（数と単位の間で行を折らないよう、空白を折らない空白にする）. */
+  def bytes(n: Long): String = Bytes.format(n).replace(' ', '\u00a0')
 
   val visibility: Map[String, String] = Map("private" -> "非公開", "internal" -> "社内", "public" -> "公開")
   val roles: Map[String, String] = Map("read" -> "読み取り", "write" -> "書き込み", "admin" -> "管理")

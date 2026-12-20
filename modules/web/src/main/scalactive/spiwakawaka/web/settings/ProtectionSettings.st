@@ -62,7 +62,7 @@ def rules(p: ProtectedBranchDto): String = List(
   Option.when(p.allowForce)("強制 push 可"),
   Option.when(p.allowDelete)("削除可"),
   Option.when(p.adminsBypass)("管理者は除く")
-).flatten.mkString(" ・ ")
+).flatten.mkString(" ・ ")
 
 def editing(s: State) = s.editing.mapC(_.isDefined)
 

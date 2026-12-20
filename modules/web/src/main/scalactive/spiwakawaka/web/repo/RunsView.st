@@ -45,9 +45,9 @@ def trigger(r: RunDto): String = r.event match {
 
 <template>
   <div class="toolbar">
-    <span class="grow small muted">ワークフローは <code>.spiwakawaka/workflows/*.yml</code> に置きます。
+    <span class="lead small muted">ワークフローは <code>.spiwakawaka/workflows/*.yml</code> に置きます。
       <RouterLink to="/help/workflows">書き方の説明・事前チェック</RouterLink></span>
-    <form v-if="Store.canWrite" class="row" @submit.prevent="start(s, props)"><input type="text" v-model="s.ref" placeholder="ブランチ・タグ"><button type="submit">手動で実行</button></form>
+    <form v-if="Store.canWrite" class="row run" @submit.prevent="start(s, props)"><input type="text" v-model="s.ref" placeholder="ブランチ・タグ"><button type="submit">手動で実行</button></form>
   </div>
   <p v-if="s.error.mapC(_.nonEmpty)" class="error">{{ s.error }}</p>
   <table class="list">
@@ -55,8 +55,8 @@ def trigger(r: RunDto): String = r.event match {
       <tr v-for="r in s.runs" :key="r.id">
         <td class="st"><span :class="Fmt.stateClass(r.state)">{{ Fmt.stateLabel(r.state) }}</span></td>
         <td><RouterLink :to="Paths.run(props.full, r.number)"><b>{{ r.name }}</b> #{{ r.number }}</RouterLink> {{ r.title }}
-          <div class="small muted">{{ trigger(r) }} ・ <code>{{ r.sha.take(10) }}</code> ・ {{ r.actor.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(r.createdAt) }}
-            <template v-if="r.finishedAt.isDefined"> ・ {{ Fmt.duration(r.startedAt, r.finishedAt) }}</template></div></td>
+          <div class="small muted">{{ trigger(r) }} ・ <code>{{ r.sha.take(10) }}</code> ・ {{ r.actor.map(_.name).getOrElse("") }} ・ {{ Fmt.ago(r.createdAt) }}
+            <template v-if="r.finishedAt.isDefined"> ・ {{ Fmt.duration(r.startedAt, r.finishedAt) }}</template></div></td>
       </tr>
       <tr v-if="s.runs.mapC(_.isEmpty)"><td class="empty">まだ実行はありません</td></tr>
     </tbody>
@@ -65,4 +65,8 @@ def trigger(r: RunDto): String = r.event match {
 
 <style scoped>
 .st { width: 1%; white-space: nowrap; }
+/* 説明は狭い画面では 1 行を使い、手動で実行の欄はその下に並べる */
+.lead { flex: 1 1 22rem; }
+.run { flex-wrap: nowrap; }
+.run input { width: 10rem; min-width: 0; }
 </style>

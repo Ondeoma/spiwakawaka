@@ -191,7 +191,7 @@ def refNote(props: Props) = computed(if (props.repo.isDefined) qp("ref").map(r =
       </div>
     </form>
     <p class="small muted">
-      <span v-if="refNote(props).mapC(_.nonEmpty)">{{ refNote(props) }} ・ </span>{{ summary(s) }}
+      <span v-if="refNote(props).mapC(_.nonEmpty)">{{ refNote(props) }} ・ </span>{{ summary(s) }}
       <RouterLink v-if="global(props)" :to='"/explore?q=" + Api.enc(s.q.v.trim)' class="explore">リポジトリの名前で探す →</RouterLink>
     </p>
     <p v-if="s.error.mapC(_.nonEmpty)" class="error">{{ s.error }}</p>
@@ -227,7 +227,7 @@ def refNote(props: Props) = computed(if (props.repo.isDefined) qp("ref").map(r =
       <div class="hit-head">
         <RouterLink v-if="global(props)" :to="Paths.repo(h.repo)" class="repo">{{ h.repo }}</RouterLink>
         <RouterLink :to="Paths.blob(h.repo, h.branch, h.path)" class="path"><code>{{ h.path }}</code></RouterLink>
-        <span class="small muted">{{ h.branch }} ・ {{ h.hits }} 行</span>
+        <span class="small muted">{{ h.branch }} ・ {{ h.hits }} 行</span>
       </div>
       <div class="code-view">
         <table><tbody>

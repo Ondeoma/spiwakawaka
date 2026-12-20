@@ -90,7 +90,7 @@ def cacheTotal(s: State) = s.caches.mapC(cs => Fmt.bytes(cs.map(_.size).sum))
   <table class="list">
     <tbody>
       <tr v-for="c in s.caches" :key="c.id">
-        <td><code>{{ c.key }}</code><div class="small muted">{{ c.ref }} ・ {{ Fmt.bytes(c.size) }}</div></td>
+        <td><code>{{ c.key }}</code><div class="small muted">{{ c.ref }} ・ {{ Fmt.bytes(c.size) }}</div></td>
         <td class="small muted">{{ Fmt.ago(c.lastUsedAt) }} に使用</td>
         <td class="actions"><button class="danger small" @click="removeCache(s, props, c)">消す</button></td>
       </tr>

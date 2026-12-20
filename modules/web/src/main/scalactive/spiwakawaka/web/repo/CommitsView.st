@@ -38,7 +38,7 @@ def statusLabel(c: CommitDto): String = c.status.map(Fmt.stateLabel).getOrElse("
       <tr v-for="c in s.commits" :key="c.sha">
         <td>
           <RouterLink :to="Paths.commit(props.full, c.sha)">{{ c.title }}</RouterLink>
-          <div class="small muted">{{ c.author.name }} ・ {{ Fmt.ago(c.author.at) }}</div>
+          <div class="small muted">{{ c.author.name }} ・ {{ Fmt.ago(c.author.at) }}</div>
         </td>
         <td class="right nowrap"><span v-if="c.status.isDefined" :class="status(c)">{{ statusLabel(c) }}</span>
           <code class="small">{{ c.shortSha }}</code></td>

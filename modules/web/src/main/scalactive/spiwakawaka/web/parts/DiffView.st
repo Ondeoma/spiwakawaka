@@ -207,9 +207,9 @@ def wsChanged(e: dom.Event): Unit = DiffPrefs.setWs(e.target.asInstanceOf[dom.ht
   <div class="diff">
     <div class="dbar">
       <button v-if="props.diff.files.size > 1" class="small" title="変わったファイルの一覧" @click="DiffPrefs.setTree(!DiffPrefs.tree.v)">{{ if (DiffPrefs.tree.v) "◧ ツリーを隠す" else "◧ ツリー" }}</button>
-      <span class="small muted grow">{{ props.diff.files.size }} ファイル ・ <span class="add">+{{ props.diff.additions }}</span> <span class="del">-{{ props.diff.deletions }}</span>
-        <template v-if="props.diff.truncated"> ・ 大きいので一部だけを出しています</template>
-        <template v-if="props.onViewed.isDefined"> ・ 確認済み {{ viewedCount(s, props) }} / {{ props.diff.files.size }}</template></span>
+      <span class="small muted grow">{{ props.diff.files.size }} ファイル ・ <span class="add">+{{ props.diff.additions }}</span> <span class="del">-{{ props.diff.deletions }}</span>
+        <template v-if="props.diff.truncated"> ・ 大きいので一部だけを出しています</template>
+        <template v-if="props.onViewed.isDefined"> ・ 確認済み {{ viewedCount(s, props) }} / {{ props.diff.files.size }}</template></span>
       <select class="small" @change="wsChanged(event)" title="空白の違いの扱い">
         <option v-for="o in DiffPrefs.wsOptions" :value="o._1" :selected="DiffPrefs.ws.mapC(_ == o._1)">{{ o._2 }}</option>
       </select>
@@ -291,7 +291,8 @@ def wsChanged(e: dom.Event): Unit = DiffPrefs.setWs(e.target.asInstanceOf[dom.ht
 
 <style scoped>
 .dbar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .6rem; }
-.dbar .grow { flex: 1; }
+/* ファイルの数などは、ボタンに押されて細くなるときは 1 行を使う */
+.dbar .grow { flex: 1 1 12rem; }
 .dbody.with-tree { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: .8rem; align-items: start; }
 .dtree { position: sticky; top: .5rem; max-height: calc(100vh - 1rem); overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: .4rem 0; }
 .dtree input { width: calc(100% - .8rem); margin: 0 .4rem .3rem; }
