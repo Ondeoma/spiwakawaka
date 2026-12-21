@@ -233,6 +233,8 @@ object Api extends sbirds.web.ApiBase {
 
   def releases(full: String): Future[List[ReleaseDto]] = get[List[ReleaseDto]](r(full) + "/releases")
   def createRelease(full: String, q: ReleaseReq): Future[ReleaseDto] = post[ReleaseDto](r(full) + "/releases", q.asJson)
+  def updateRelease(full: String, id: UUID, q: ReleaseReq): Future[ReleaseDto] =
+    patch[ReleaseDto](r(full) + s"/releases/$id", q.asJson)
   def deleteRelease(full: String, id: UUID): Future[Unit] = delete(r(full) + s"/releases/$id")
   def uploadAsset(full: String,
                   id: UUID,
