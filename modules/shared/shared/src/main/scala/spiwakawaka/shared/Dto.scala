@@ -25,7 +25,9 @@ final case class MeDto(id: UUID,
                        via: String,
                        scopes: List[String],
                        /** sbirds のアプリの表示名（slug → 名前. sruru の ID トークンから. 自身は "_self"） */
-                       appNames: Map[String, String] = Map.empty)
+                       appNames: Map[String, String] = Map.empty,
+                       /** アイコンを sruru と連携している（変えると sruru とほかのサービスのアイコンも変わる） */
+                       avatarSynced: Boolean = false)
   derives Encoder.AsObject, Decoder
 
 final case class UpdateMeReq(name: Option[String]) derives Encoder.AsObject, Decoder

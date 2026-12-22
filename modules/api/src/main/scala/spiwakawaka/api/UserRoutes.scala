@@ -7,7 +7,9 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import sbirds.storage.BlobStore
 import sbirds.auth.{Crypto, IdpDirectory}
-import sbirds.shared.ImageType
+import sbirds.db.IdpRevokeSql
+import sbirds.http.AvatarSync
+import sbirds.shared.{ImageType, LibErrorCode}
 import spiwakawaka.auth.ApiKeys
 import spiwakawaka.core.*
 import spiwakawaka.db.*
@@ -22,7 +24,8 @@ final class UserRoutes(users: UserStore,
                        blobs: BlobStore,
                        cfg: ApiConfig,
                        val sessions: SessionAuth,
-                       idp: IdpDirectory = IdpDirectory.none) extends RouteSupport {
+                       idp: IdpDirectory = IdpDirectory.none,
+                       avatarSync: AvatarSync = AvatarSync.none) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "me" => getMe(req)
@@ -49,11 +52,20 @@ final class UserRoutes(users: UserStore,
   private def putMeAvatar(req: Request[IO]): IO[Response[IO]] =
     sessionOnly(req) { s =>
       val ct = RouteSupport.mediaType(req).getOrElse("")
-      if !ImageType.Raster(ct) then err(ErrorCode.AvatarFormatUnsupported) else storeAvatar(s, blobs, req.body)
+      if !ImageType.Raster(ct) then err(ErrorCode.AvatarFormatUnsupported)
+      else if synced(s) then uploadToIdp(s, req.body)
+      else storeAvatar(s, blobs, req.body)
     }
 
   private def deleteMeAvatar(req: Request[IO]): IO[Response[IO]] =
-    sessionOnly(req)(s => replaceAvatar(s.userId, None) *> NoContent())
+    sessionOnly(req)(s =>
+      if synced(s) then
+        avatarSync.remove(s.user.sub).flatMap {
+          case Left(e) => err(LibErrorCode.AvatarSyncUploadFailed, e)
+          case Right(_) => IO.realTimeInstant.flatMap(users.bustIdpAvatar(s.userId, _)) *> NoContent()
+        }
+      else replaceAvatar(s.userId, None) *> NoContent()
+    )
 
   /** アイコンはコミットの一覧などに出るので、公開のリポジトリを見る人（ログインしていない人）にも返す。 */
   private def getUserAvatar(req: Request[IO], id: UUID): IO[Response[IO]] =
@@ -142,19 +154,45 @@ final class UserRoutes(users: UserStore,
 
   /** 本文（画像）を一時ファイルに受け取って S3 に置く（種類は送られた Content-Type ではなく、先頭のバイトで決める）。 */
   private def storeAvatar(s: AuthSession, store: BlobStore, body: fs2.Stream[IO, Byte]): IO[Response[IO]] =
+    receiveAvatar(body) { (tmp, detected) =>
+      val key = s"avatars/${s.userId}/${UUID.randomUUID()}"
+      store.put(key, tmp, detected) *> replaceAvatar(s.userId, Some(key)) *> avatarUrlResponse(s.userId)
+    }
+
+  /**
+   * アイコンを sruru と連携するか. 開発用のログインの人は sruru にいないので、連携中でも今までどおりここに保存する
+   * （開発用のログインは OIDC を使わないときだけで、そのときは連携しないため、実際には起きない）。
+   */
+  private def synced(s: AuthSession): Boolean =
+    avatarSync.enabled && !s.user.sub.startsWith(IdpRevokeSql.DevPrefix)
+
+  /** 連携中のアイコンの登録: 画像は sruru に送り、ここには保存しない（保存してあるアイコンもそのまま）。表示は IdP のアイコンの版を付け直す。 */
+  private def uploadToIdp(s: AuthSession, body: fs2.Stream[IO, Byte]): IO[Response[IO]] =
+    receiveAvatar(body)((tmp, detected) =>
+      fs2.io.file.Files[IO].readAll(tmp).compile.to(Array).flatMap(bytes =>
+        avatarSync.upload(s.user.sub, bytes, detected).flatMap {
+          case Left(e) => err(LibErrorCode.AvatarSyncUploadFailed, e)
+          case Right(_) => IO.realTimeInstant.flatMap(users.bustIdpAvatar(s.userId, _)) *> avatarUrlResponse(s.userId)
+        }
+      )
+    )
+
+  /** 本文（画像）を一時ファイルに受け取り、大きさ・種類（先頭のバイトで決める）を確かめて f に渡す。 */
+  private def receiveAvatar(body: fs2.Stream[IO, Byte])(
+    f: (fs2.io.file.Path, String) => IO[Response[IO]]): IO[Response[IO]] =
     TempUpload.receive(body, avatarMaxBytes) { (tmp, size, _) =>
       if size == 0 then err(ErrorCode.AvatarEmpty)
       else
         TempUpload.imageType(tmp).flatMap {
           case None => err(ErrorCode.AvatarFormatUnsupported)
-          case Some(detected) =>
-            val key = s"avatars/${s.userId}/${UUID.randomUUID()}"
-            store.put(key, tmp, detected) *> replaceAvatar(s.userId, Some(key)) *>
-              users.find(s.userId).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
+          case Some(detected) => f(tmp, detected)
         }
     }.flatMap(
       _.fold(_ => err(ErrorCode.AvatarTooLarge, s"画像が大きすぎます（上限 ${Bytes.format(avatarMaxBytes)}）"), IO.pure)
     )
+
+  private def avatarUrlResponse(uid: UUID): IO[Response[IO]] =
+    users.find(uid).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
 
   private def me(s: AuthSession): IO[MeDto] = IO.pure(
     MeDto(
@@ -167,7 +205,8 @@ final class UserRoutes(users: UserStore,
       UserRoutes.canCreateNamespace(s, cfg),
       s.groupNames.toList.sorted,
       s.viaString,
-      s.scopeStrings
+      s.scopeStrings,
+      avatarSynced = avatarSync.enabled
     )
   )
 

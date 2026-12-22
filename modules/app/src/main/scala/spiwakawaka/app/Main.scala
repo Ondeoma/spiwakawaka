@@ -123,7 +123,9 @@ object Main extends IOApp.Simple {
             lock.exclusive("ci-schedule", 5.minutes)(w.ci.runSchedules())
           ),
           purgeLoop(w.users, w.audit, w.ciStore, w.ciFileStore, w.hookStore, w.repos, w.notificationStore, lock),
-          packageGcLoop(w.packages, lock)
+          packageGcLoop(w.packages, lock),
+          // アイコンの sruru との連携（sruru のアプリの設定を 1 分ごとに読む. 切り替わったら登録したアイコンの表示の URL を書き換える）
+          w.avatarSync.poll()(on => w.users.applyAvatarSync(on).void)
         ) :+
           // IdP（sruru）との 1 日 1 回の照らし合わせ（知らせの取りこぼしの保険. OIDC を使うときだけ. 全ノードで 1 つだけ）
           UserReconciler.optional(oidc, http, lock, w.idpEvents)(w.users.idpSubs)

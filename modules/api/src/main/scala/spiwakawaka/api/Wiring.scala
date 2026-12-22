@@ -39,6 +39,8 @@ final class Wiring(xa: Transactor[IO],
   private val uploads = sbirds.storage.ScanningBlobStore.wrap(blobs, scan)
 
   val users = new UserStore(xa)
+  // アイコンの sruru との連携（Main が poll を動かす. OIDC なしなら常に無効）
+  val avatarSync = new sbirds.http.AvatarSync(idp)
   val repos = new RepoStore(xa)
   val gitStore = new GitStore(xa)
   val pulls = new PullStore(xa)
@@ -113,7 +115,7 @@ final class Wiring(xa: Transactor[IO],
 
   val api: HttpRoutes[IO] =
     new AuthRoutes(oidc, users, audit, sessions, cfg).routes <+>
-      new UserRoutes(users, audit, uploads, cfg, sessions, idp).routes <+>
+      new UserRoutes(users, audit, uploads, cfg, sessions, idp, avatarSync).routes <+>
       new AgentRoutes(xa, audit, cfg, sessions).routes <+>
       new HomeRoutes(repos, pulls, repoSvc, pullSvc, sessions).routes <+>
       new NotificationRoutes(notificationStore, sessions).routes <+>
