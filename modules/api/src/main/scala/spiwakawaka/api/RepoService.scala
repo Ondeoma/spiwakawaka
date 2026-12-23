@@ -74,7 +74,7 @@ final class RepoService(repos: RepoStore,
       )
       all.flatMap { (n, _) =>
         val role = roles.get(n.id).flatten
-        // リポジトリが見えるか、メンバーなら出す（空の名前空間は、メンバーと管理者にだけ見える）
+        // リポジトリが見えるか、メンバーなら出す（空の名前空間は、メンバーにだけ見える）
         Option.when(counts.contains(n.id) || role.isDefined)(
           NamespaceDto(n.id, n.name, n.description, counts.getOrElse(n.id, 0), role.map(_.asString))
         )

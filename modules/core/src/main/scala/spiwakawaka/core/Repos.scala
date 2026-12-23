@@ -90,9 +90,9 @@ final case class ProtectedBranch(id: UUID,
 object Access {
 
   /**
-   * 利用者のリポジトリへの権限。システム管理者は管理、メンバーは名前空間とリポジトリのうち強いほう、
+   * 利用者のリポジトリへの権限。メンバーは名前空間とリポジトリのうち強いほう、
    * 社内はログインした人を読み取り、公開はだれでも読み取り。アーカイブしたリポジトリは、管理者以外は読み取りまで。
-   * システム管理者であることで得る権限は、トークンのスコープまで（write のトークンは書き込みまで）。
+   * システム管理者も、メンバーでなければ非公開のものは見えない（管理画面でメンバーだけを変えられる. 必要なら自分を加える）。
    * read のトークンは、メンバーとして得る権限も読み取りまで（管理者向けの設定を読ませない）。write のトークンは、メンバーとしての
    * 管理の権限をそのまま使える（リポジトリの管理者が API で設定を変えられるように）。
    */
@@ -109,7 +109,6 @@ object Access {
       case Some(AuthVia.Job(_, r, w)) => Option.when(r == repo.id)(if w then Role.Write else Role.Read)
       case _ =>
         List(
-          s.filter(_.isAdmin).map(_.capped(Role.Admin)),
           s.toList.flatMap(a => members.filter(m => matches(a, m)).map(_.role)).maxOption,
           Option.when(s.isDefined && repo.visibility != Visibility.Private)(Role.Read),
           Option.when(repo.visibility == Visibility.Public)(Role.Read)
@@ -123,7 +122,7 @@ object Access {
     m.userId.contains(a.userId) || m.groupName.exists(a.groupNames.contains)
 
   /**
-   * 名前空間への権限（リポジトリの作成は Admin）。CI のジョブのトークンは名前空間の権限を持たない。システム管理者のトークンはスコープまで。
+   * 名前空間への権限（リポジトリの作成は Admin）。CI のジョブのトークンは名前空間の権限を持たない。
    * read のトークンは読み取りまで。
    */
   def namespaceRole(s: AuthSession, members: List[Member]): Option[Role] =
@@ -131,8 +130,7 @@ object Access {
     else
       readCapped(
         Some(s),
-        (Option.when(s.isAdmin)(s.capped(Role.Admin)).toList ++
-          members.filter(m => m.namespace && matches(s, m)).map(_.role)).maxOption
+        members.filter(m => m.namespace && matches(s, m)).map(_.role).maxOption
       )
 }
 

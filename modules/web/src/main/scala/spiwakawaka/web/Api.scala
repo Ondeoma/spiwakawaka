@@ -272,6 +272,8 @@ object Api extends sbirds.web.ApiBase {
   def adminUsers(q: String): Future[List[AdminUserDto]] =
     get[List[AdminUserDto]]("/api/admin/users" + query("q" -> Some(q)))
   def updateUser(id: UUID, r: UpdateUserReq): Future[Unit] = patchUnit(s"/api/admin/users/$id", r.asJson)
+  def adminNamespaces(): Future[List[AdminNamespaceDto]] = get[List[AdminNamespaceDto]]("/api/admin/namespaces")
+  def adminRepos(): Future[List[AdminRepoDto]] = get[List[AdminRepoDto]]("/api/admin/repos")
   def stats(): Future[StatsDto] = get[StatsDto]("/api/admin/stats")
   def audit(): Future[List[AuditDto]] = get[List[AuditDto]]("/api/admin/audit?limit=200")
   def runners(): Future[List[RunnerDto]] = get[List[RunnerDto]]("/api/admin/runners")

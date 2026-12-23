@@ -5,7 +5,7 @@ import spiwakawaka.web.parts.*
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
-// 管理（システム管理者）: 概要、ユーザー、エージェント専用アカウント、CI のランナーと登録トークン、操作の記録
+// 管理（システム管理者）: 概要、ユーザー、名前空間とリポジトリのメンバー、エージェント専用アカウント、CI のランナーと登録トークン、操作の記録
 case class State(tab: RV[String] = RV("runners"),
                  stats: RV[Option[StatsDto]] = RV(None),
                  users: RV[List[AdminUserDto]] = RV(Nil),
@@ -22,7 +22,7 @@ def load(s: State): Unit = {
   Api.stats().foreach(x => s.stats := Some(x))
   s.tab.v match {
     case "users" => Toasts.report(Api.adminUsers(s.q.v.trim))(s.users := _)
-    case "agents" => () // 一覧は AgentAccountsAdmin が読む
+    case "agents" | "repos" => () // 一覧は AgentAccountsAdmin・AdminRepos が読む
     case "runners" =>
       Toasts.report(Api.runners())(s.runners := _)
       Toasts.report(Api.runnerTokens())(s.tokens := _)
@@ -72,6 +72,7 @@ def statLine(s: State) = s.stats.mapC(_.map(x =>
     <nav class="tabs">
       <a href="#" :class='tab(s, "runners")' @click.prevent='s.tab := "runners"'>CI のランナー</a>
       <a href="#" :class='tab(s, "users")' @click.prevent='s.tab := "users"'>ユーザー</a>
+      <a href="#" :class='tab(s, "repos")' @click.prevent='s.tab := "repos"'>リポジトリ</a>
       <a href="#" :class='tab(s, "agents")' @click.prevent='s.tab := "agents"'>エージェント</a>
       <a href="#" :class='tab(s, "audit")' @click.prevent='s.tab := "audit"'>操作の記録</a>
     </nav>
@@ -134,6 +135,7 @@ def statLine(s: State) = s.stats.mapC(_.map(x =>
       </table>
     </section>
 
+    <AdminRepos v-if='s.tab.mapC(_ == "repos")' />
     <AgentAccountsAdmin v-if='s.tab.mapC(_ == "agents")' service="spiwakawaka" reads="リポジトリのコード・履歴・プルリクエスト・CI の結果" :maxDays="Some(365)" note="キーの期限は TOKEN_MAX_DAYS（既定 365 日）までです。公開・社内のリポジトリを読めます。非公開のリポジトリは、専用アカウントをメンバー（読み取り）に足したものだけです。操作の記録では、専用アカウントの操作の経路が agent-mcp・agent-api になります。" />
     <section v-if='s.tab.mapC(_ == "audit")' class="panel">
       <table class="list">

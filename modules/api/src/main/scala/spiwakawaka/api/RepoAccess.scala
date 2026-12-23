@@ -16,7 +16,7 @@ final case class RepoCtx(s: Option[AuthSession], repo: Repo, role: Role, members
 /** リポジトリを名前で引き、見ている人の権限を決める。 */
 final class RepoAccess(repos: RepoStore) {
 
-  /** 名前空間の管理者（またはシステム管理者）なら、その名前空間。 */
+  /** 名前空間の管理者なら、その名前空間。 */
   def namespaceAdmin(ns: String, s: AuthSession): IO[Either[AppError, Namespace]] =
     repos.namespace(ns).flatMap {
       case None => IO.pure(Left(AppError(ErrorCode.NamespaceNotFound)))
@@ -67,7 +67,7 @@ trait RepoRouteSupport extends RouteSupport {
     f: RepoCtx => IO[Response[IO]]): IO[Response[IO]] =
     authed(req)(s => access.need(ns, name, Some(s), min).flatMap(_.fold(fail, f)))
 
-  /** 名前空間の管理者（またはシステム管理者）だけ。 */
+  /** 名前空間の管理者だけ。 */
   protected def inNamespaceAdmin(req: Request[IO], ns: String)(
     f: (AuthSession, Namespace) => IO[Response[IO]]): IO[Response[IO]] =
     authed(req)(s => access.namespaceAdmin(ns, s).flatMap(_.fold(fail, n => f(s, n))))

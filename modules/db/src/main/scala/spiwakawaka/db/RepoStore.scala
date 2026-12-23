@@ -7,6 +7,7 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import spiwakawaka.core.*
+import spiwakawaka.shared.{AdminNamespaceDto, AdminRepoDto}
 
 import java.time.Instant
 import java.util.UUID
@@ -79,11 +80,9 @@ final class RepoStore(xa: Transactor[IO]) extends TxStore(xa) {
   /** s に見えるリポジトリ（r）の条件。 */
   private def visibleF(s: Option[AuthSession]): Fragment = s match {
     case None => fr"r.visibility = 'public'"
-    case Some(a) if a.isAdmin => fr"true"
     case Some(a) =>
-      val groups = a.groupNames.toArray
-      fr"""(r.visibility <> 'private' or exists (select 1 from member m where (m.repo_id = r.id or m.namespace_id = r.namespace_id)
-             and (m.user_id = ${a.userId} or m.group_name = any($groups))))"""
+      fr"(r.visibility <> 'private' or" ++ memberExists(a, fr"(m.repo_id = r.id or m.namespace_id = r.namespace_id)") ++
+        fr")"
   }
 
   /** 名前空間ごとの、s に見えるリポジトリの数（見えるものが無い名前空間は入らない）。 */
@@ -94,7 +93,6 @@ final class RepoStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   /**
    * 見られるリポジトリ（公開・社内と、メンバーのもの）。s が None なら公開のものだけ。q は名前・説明で絞る。
-   * 管理者は全部。
    */
   def visible(s: Option[AuthSession], q: Option[String], namespace: Option[String], limit: Int = 200): IO[List[Repo]] =
     tx {
@@ -228,6 +226,30 @@ final class RepoStore(xa: Transactor[IO]) extends TxStore(xa) {
           Fragments.in(fr"namespace_id", ids)).query[(UUID, MemberRow)].to[List]
       ).map(_.groupMap(_._1)(x => toMember(x._2)))
     )
+
+  /** 管理画面: すべての名前空間（メンバーと管理の人の数. 中身は扱わない）。visible は、s がメンバーか。 */
+  def adminNamespaces(s: AuthSession): IO[List[AdminNamespaceDto]] = tx(
+    (fr"""select n.id, n.name, (select count(*)::int from repo r where r.namespace_id = n.id),
+                 (select count(*)::int from member m where m.namespace_id = n.id),
+                 (select count(*)::int from member m where m.namespace_id = n.id and m.role = 'admin'),""" ++
+      memberExists(s, fr"m.namespace_id = n.id") ++ fr"from namespace n order by n.name")
+      .query[AdminNamespaceDto].to[List]
+  )
+
+  /** 管理画面: すべてのリポジトリ（members・admins は名前空間から受け継いだ人も数える）。visible は、s に通常の画面で見えるか。 */
+  def adminRepos(s: AuthSession): IO[List[AdminRepoDto]] = tx(
+    (fr"""select r.id, n.name, r.name, r.visibility, r.archived, r.size_bytes,
+                 (select count(*)::int from member m where m.repo_id = r.id or m.namespace_id = r.namespace_id),
+                 (select count(*)::int from member m where (m.repo_id = r.id or m.namespace_id = r.namespace_id)
+                    and m.role = 'admin'),""" ++ visibleF(Some(s)) ++
+      fr"from repo r join namespace n on n.id = r.namespace_id order by n.name, r.name").query[AdminRepoDto].to[List]
+  )
+
+  /** s（本人かグループ）が、of に当たるメンバー（m）にいるか。 */
+  private def memberExists(s: AuthSession, of: Fragment): Fragment = {
+    val groups = s.groupNames.toArray
+    fr"exists (select 1 from member m where" ++ of ++ fr"and (m.user_id = ${s.userId} or m.group_name = any($groups)))"
+  }
 
   /** メンバーを足す（同じ相手がいれば権限を書き換える）。 */
   def addMember(nsId: Option[UUID],

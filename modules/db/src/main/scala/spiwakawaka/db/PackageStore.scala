@@ -127,7 +127,6 @@ final class PackageStore(xa: Transactor[IO]) extends TxStore(xa) {
   /** 見えるパッケージの条件（PackageAccess.role と同じ規則）。 */
   private def access(s: Option[AuthSession], jobNs: Option[UUID]): Fragment = s match {
     case None => fr"p.visibility = 'public'"
-    case Some(a) if a.isAdmin => fr"true"
     case Some(a) if a.isJob =>
       // ジョブのリポジトリに結び付いたもの、または実行を始めた人が名前空間のメンバー（どちらも同じ名前空間だけ）
       fr"(p.visibility <> 'private' or (p.namespace_id = $jobNs and (p.repo_id = ${a.repoLimit} or" ++ isMember(a) ++

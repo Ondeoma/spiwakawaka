@@ -80,9 +80,6 @@ final case class AuthSession(user: User, groups: List[Group], isAdmin: Boolean, 
     case _ => None
   }
 
-  /** 権限を、トークンのスコープの上限までに抑える（システム管理者であることで得る権限に使う）。 */
-  def capped(r: Role): Role = roleCap.fold(r)(Ordering[Role].min(r, _))
-
   /** このトークンで扱えるリポジトリ（ジョブのトークンは 1 つだけ）。 */
   def repoLimit: Option[UUID] = via match {
     case AuthVia.Job(_, r, _) => Some(r)

@@ -95,6 +95,23 @@ final case class AdminUserDto(id: UUID,
                               idpRevoked: Boolean = false)
   derives Encoder.AsObject, Decoder
 
+/** 管理画面の名前空間（メンバーでないものも. visible: 自分もメンバーか）。 */
+final case class AdminNamespaceDto(id: UUID, name: String, repos: Int, members: Int, admins: Int, visible: Boolean)
+  derives Encoder.AsObject, Decoder
+
+/** 管理画面のリポジトリ（見えないものも. 人数は名前空間から受け継いだ人を含む. visible: 自分も通常の画面で見えるか）。 */
+final case class AdminRepoDto(id: UUID,
+                              namespace: String,
+                              name: String,
+                              visibility: String,
+                              archived: Boolean,
+                              sizeBytes: Long,
+                              members: Int,
+                              admins: Int,
+                              visible: Boolean) derives Encoder.AsObject, Decoder {
+  def fullName: String = s"$namespace/$name"
+}
+
 final case class UpdateUserReq(isAdmin: Option[Boolean], disabled: Option[Boolean]) derives Encoder.AsObject, Decoder
 
 final case class AuditDto(id: Long,

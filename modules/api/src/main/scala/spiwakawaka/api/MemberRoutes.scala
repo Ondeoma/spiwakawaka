@@ -28,11 +28,28 @@ final class MemberRoutes(repos: RepoStore,
     case req @ POST -> Root / "api" / "repos" / ns / name / "members" => postMember(req, ns, name)
     case req @ PATCH -> Root / "api" / "repos" / ns / name / "members" / UuidVar(id) => patchMember(req, ns, name, id)
     case req @ DELETE -> Root / "api" / "repos" / ns / name / "members" / UuidVar(id) => deleteMember(req, ns, name, id)
+    case req @ GET -> Root / "api" / "admin" / "namespaces" => getAdminNamespaces(req)
+    case req @ GET -> Root / "api" / "admin" / "namespaces" / ns / "members" => adminMembers(req, namespaceTarget(ns))
+    case req @ POST -> Root / "api" / "admin" / "namespaces" / ns / "members" =>
+      postAdminMember(req, namespaceTarget(ns))
+    case req @ PATCH -> Root / "api" / "admin" / "namespaces" / ns / "members" / UuidVar(id) =>
+      patchAdminMember(req, namespaceTarget(ns), id)
+    case req @ DELETE -> Root / "api" / "admin" / "namespaces" / ns / "members" / UuidVar(id) =>
+      deleteAdminMember(req, namespaceTarget(ns), id)
+    case req @ GET -> Root / "api" / "admin" / "repos" => getAdminRepos(req)
+    case req @ GET -> Root / "api" / "admin" / "repos" / ns / name / "members" =>
+      adminMembers(req, repoTarget(ns, name))
+    case req @ POST -> Root / "api" / "admin" / "repos" / ns / name / "members" =>
+      postAdminMember(req, repoTarget(ns, name))
+    case req @ PATCH -> Root / "api" / "admin" / "repos" / ns / name / "members" / UuidVar(id) =>
+      patchAdminMember(req, repoTarget(ns, name), id)
+    case req @ DELETE -> Root / "api" / "admin" / "repos" / ns / name / "members" / UuidVar(id) =>
+      deleteAdminMember(req, repoTarget(ns, name), id)
   }
 
   // ---------------------------------------------------------------- 名前空間のメンバー
 
-  /** メンバーの一覧は、その名前空間のメンバー（とシステム管理者）だけが見られる。 */
+  /** メンバーの一覧は、その名前空間のメンバーだけが見られる。 */
   private def getNamespaceMembers(req: Request[IO], ns: String): IO[Response[IO]] =
     authed(req)(s =>
       repos.namespace(ns).flatMap {
@@ -46,19 +63,13 @@ final class MemberRoutes(repos: RepoStore,
     )
 
   private def postNamespaceMember(req: Request[IO], ns: String): IO[Response[IO]] =
-    inNamespaceAdmin(req, ns)((s, n) => body[AddMemberReq](req)(r => addMember(s, Some(n.id), None, n.name, r)))
+    inNamespaceAdmin(req, ns)((s, n) => body[AddMemberReq](req)(addMember(s, OfNamespace(n), _)))
 
   private def patchNamespaceMember(req: Request[IO], ns: String, id: UUID): IO[Response[IO]] =
-    inNamespaceAdmin(req, ns)((s, n) =>
-      body[UpdateMemberReq](req)(r =>
-        updateMember(s, id, (nsId, _) => nsId.contains(n.id), n.name, r, repos.namespaceMembers(n.id))
-      )
-    )
+    inNamespaceAdmin(req, ns)((s, n) => body[UpdateMemberReq](req)(updateMember(s, OfNamespace(n), id, _)))
 
   private def deleteNamespaceMember(req: Request[IO], ns: String, id: UUID): IO[Response[IO]] =
-    inNamespaceAdmin(req, ns)((s, n) =>
-      removeMember(s, id, (nsId, _) => nsId.contains(n.id), n.name, repos.namespaceMembers(n.id))
-    )
+    inNamespaceAdmin(req, ns)((s, n) => removeMember(s, OfNamespace(n), id))
 
   // ---------------------------------------------------------------- リポジトリのメンバー
 
@@ -67,71 +78,101 @@ final class MemberRoutes(repos: RepoStore,
     inRepoAuthed(req, ns, name)(c => svc.members(c.members).flatMap(Ok(_)))
 
   private def postMember(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Admin)(c =>
-      body[AddMemberReq](req)(r => addMember(c.s.get, None, Some(c.repo.id), c.repo.fullName, r))
-    )
+    inRepo(req, ns, name, Role.Admin)(c => body[AddMemberReq](req)(addMember(c.s.get, OfRepo(c.repo), _)))
 
   private def patchMember(req: Request[IO], ns: String, name: String, id: UUID): IO[Response[IO]] =
     inRepo(req, ns, name, Role.Admin)(c =>
-      body[UpdateMemberReq](req)(r =>
-        updateMember(c.s.get, id, (_, repoId) => repoId.contains(c.repo.id), c.repo.fullName, r, repos.members(c.repo))
-      )
+      body[UpdateMemberReq](req)(updateMember(c.s.get, OfRepo(c.repo), id, _))
     )
 
   private def deleteMember(req: Request[IO], ns: String, name: String, id: UUID): IO[Response[IO]] =
-    inRepo(req, ns, name, Role.Admin)(c =>
-      removeMember(c.s.get, id, (_, repoId) => repoId.contains(c.repo.id), c.repo.fullName, repos.members(c.repo))
-    )
+    inRepo(req, ns, name, Role.Admin)(c => removeMember(c.s.get, OfRepo(c.repo), id))
 
-  private def addMember(s: AuthSession,
-                        nsId: Option[UUID],
-                        repoId: Option[UUID],
-                        target: String,
-                        r: AddMemberReq): IO[Response[IO]] =
+  // ---------------------------------------------------------------- 管理画面（システム管理者. 見えないものも、メンバーだけを変えられる）
+
+  private def getAdminNamespaces(req: Request[IO]): IO[Response[IO]] =
+    admin(req)(s => repos.adminNamespaces(s).flatMap(Ok(_)))
+
+  private def getAdminRepos(req: Request[IO]): IO[Response[IO]] = admin(req)(s => repos.adminRepos(s).flatMap(Ok(_)))
+
+  private def adminMembers(req: Request[IO], t: IO[Option[Target]]): IO[Response[IO]] =
+    adminTarget(req, t)((_, t) => t.members.flatMap(svc.members).flatMap(Ok(_)))
+
+  private def postAdminMember(req: Request[IO], t: IO[Option[Target]]): IO[Response[IO]] =
+    adminTarget(req, t)((s, t) => body[AddMemberReq](req)(addMember(s, t, _)))
+
+  private def patchAdminMember(req: Request[IO], t: IO[Option[Target]], id: UUID): IO[Response[IO]] =
+    adminTarget(req, t)((s, t) => body[UpdateMemberReq](req)(updateMember(s, t, id, _)))
+
+  private def deleteAdminMember(req: Request[IO], t: IO[Option[Target]], id: UUID): IO[Response[IO]] =
+    adminTarget(req, t)((s, t) => removeMember(s, t, id))
+
+  private def adminTarget(req: Request[IO], t: IO[Option[Target]])(
+    f: (AuthSession, Target) => IO[Response[IO]]): IO[Response[IO]] =
+    admin(req)(s => t.flatMap(_.fold(err(ErrorCode.NamespaceNotFound))(f(s, _))))
+
+  private def namespaceTarget(ns: String): IO[Option[Target]] = repos.namespace(ns).map(_.map(OfNamespace(_)))
+  private def repoTarget(ns: String, name: String): IO[Option[Target]] = repos.repo(ns, name).map(_.map(OfRepo(_)))
+
+  // ---------------------------------------------------------------- 共通の処理
+
+  /** メンバーを持つもの（名前空間かリポジトリ）。owns は、そのメンバー（名前空間・リポジトリの id）がここのものか。 */
+  private sealed trait Target {
+    def name: String
+    def nsId: Option[UUID]
+    def repoId: Option[UUID]
+    def members: IO[List[Member]]
+    def owns(n: Option[UUID], r: Option[UUID]): Boolean = nsId.fold(r == repoId)(x => n.contains(x))
+  }
+
+  private final case class OfNamespace(n: Namespace) extends Target {
+    def name: String = n.name
+    def nsId: Option[UUID] = Some(n.id)
+    def repoId: Option[UUID] = None
+    def members: IO[List[Member]] = repos.namespaceMembers(n.id)
+  }
+
+  private final case class OfRepo(r: Repo) extends Target {
+    def name: String = r.fullName
+    def nsId: Option[UUID] = None
+    def repoId: Option[UUID] = Some(r.id)
+    def members: IO[List[Member]] = repos.members(r)
+  }
+
+  private def addMember(s: AuthSession, t: Target, r: AddMemberReq): IO[Response[IO]] =
     (Role.parse(r.role), r.userId, r.group.map(_.trim).filter(_.nonEmpty)) match {
       case (None, _, _) => err(ErrorCode.RoleInvalid)
       case (_, None, None) | (_, Some(_), Some(_)) => err(ErrorCode.MemberTargetRequired)
       case (Some(role), u, g) =>
-        repos.addMember(nsId, repoId, u, g, role) *>
-          audit.by(Actor.of(s), "member.add", Some(target), r.asJson) *> NoContent()
+        repos.addMember(t.nsId, t.repoId, u, g, role) *>
+          audit.by(Actor.of(s), "member.add", Some(t.name), r.asJson) *> NoContent()
     }
 
-  /** owns は、そのメンバーがこの名前空間・リポジトリのものか。管理者を 1 人も残さない変更は断る。 */
-  private def updateMember(s: AuthSession,
-                           id: UUID,
-                           owns: (Option[UUID], Option[UUID]) => Boolean,
-                           target: String,
-                           r: UpdateMemberReq,
-                           all: IO[List[Member]]): IO[Response[IO]] =
+  /** 管理者を 1 人も残さない変更は断る。 */
+  private def updateMember(s: AuthSession, t: Target, id: UUID, r: UpdateMemberReq): IO[Response[IO]] =
     Role.parse(r.role) match {
       case None => err(ErrorCode.RoleInvalid)
       case Some(role) =>
-        repos.member(id).flatMap {
-          case Some((n, rp)) if owns(n, rp) =>
-            all.flatMap(ms =>
-              if role != Role.Admin && !keepsAdmin(ms, id) then err(ErrorCode.LastAdminRequired)
-              else
-                repos.updateMember(id, role) *>
-                  audit.by(Actor.of(s), "member.update", Some(target), r.asJson) *> NoContent()
-            )
-          case _ => err(ErrorCode.MemberNotFound)
-        }
+        owned(t, id)(ms =>
+          if role != Role.Admin && !keepsAdmin(ms, id) then err(ErrorCode.LastAdminRequired)
+          else
+            repos.updateMember(id, role) *>
+              audit.by(Actor.of(s), "member.update", Some(t.name), r.asJson) *> NoContent()
+        )
     }
 
-  private def removeMember(s: AuthSession,
-                           id: UUID,
-                           owns: (Option[UUID], Option[UUID]) => Boolean,
-                           target: String,
-                           all: IO[List[Member]]): IO[Response[IO]] =
+  private def removeMember(s: AuthSession, t: Target, id: UUID): IO[Response[IO]] =
+    owned(t, id)(ms =>
+      if !keepsAdmin(ms, id) then err(ErrorCode.LastAdminRequired)
+      else
+        repos.removeMember(id) *>
+          audit.by(Actor.of(s), "member.remove", Some(t.name), Json.obj("id" -> id.asJson)) *> NoContent()
+    )
+
+  /** id が t のメンバーなら、t のメンバーの全員で f。 */
+  private def owned(t: Target, id: UUID)(f: List[Member] => IO[Response[IO]]): IO[Response[IO]] =
     repos.member(id).flatMap {
-      case Some((n, rp)) if owns(n, rp) =>
-        all.flatMap(ms =>
-          if !keepsAdmin(ms, id) then err(ErrorCode.LastAdminRequired)
-          else
-            repos.removeMember(id) *>
-              audit.by(Actor.of(s), "member.remove", Some(target), Json.obj("id" -> id.asJson)) *>
-              NoContent()
-        )
+      case Some((n, r)) if t.owns(n, r) => t.members.flatMap(f)
       case _ => err(ErrorCode.MemberNotFound)
     }
 

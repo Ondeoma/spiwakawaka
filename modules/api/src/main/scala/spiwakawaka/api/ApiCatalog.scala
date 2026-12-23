@@ -159,6 +159,13 @@ object ApiCatalog {
     Endpoint("POST", "/api/repos/{repo}/hooks", "Webhook を足す {kind: webhook|stui, url, secret?, events, active?}（管理者）"),
     Endpoint("GET", "/api/admin/users", "ユーザーの一覧（管理者・admin スコープ）"),
     Endpoint("PATCH", "/api/admin/users/{id}", "ユーザーを変える {isAdmin?, disabled?}（管理者）"),
+    Endpoint("GET", "/api/admin/namespaces", "すべての名前空間（管理者。メンバーでないものも。名前と人数だけ）"),
+    Endpoint("GET", "/api/admin/repos", "すべてのリポジトリ（管理者。見えないものも。名前と人数だけ）"),
+    Endpoint(
+      "GET",
+      "/api/admin/namespaces/{namespace}/members",
+      "名前空間のメンバー（管理者。追加は POST、変更・削除は PATCH・DELETE …/members/{id}。/api/admin/repos/{repo}/members も同じ）"
+    ),
     Endpoint("GET", "/api/admin/stats", "全体の数（管理者）"),
     Endpoint("GET", "/api/admin/audit", "監査ログ（管理者）"),
     Endpoint("GET", "/api/admin/runners", "ランナー（管理者）"),

@@ -88,7 +88,7 @@ class CoreSpec extends munit.FunSuite {
     assertEquals(Access.role(Some(u), repo(Visibility.Internal), Nil), Some(Role.Read))
     assertEquals(Access.role(None, repo(Visibility.Internal), Nil), None)
     assertEquals(Access.role(None, repo(Visibility.Public), Nil), Some(Role.Read))
-    assertEquals(Access.role(Some(session(admin = true)), priv, Nil), Some(Role.Admin))
+    assertEquals(Access.role(Some(session(admin = true)), priv, Nil), None, "システム管理者も、メンバーでなければ見えない")
     assertEquals(Access.role(Some(u), repo(Visibility.Private, archived = true), List(byGroup)), Some(Role.Read))
   }
 
@@ -165,15 +165,14 @@ class CoreSpec extends munit.FunSuite {
     assertEquals(Suggestions.split("```suggestion\r\nA\r\n```"), ("", Some(List("A"))))
   }
 
-  test("トークンの権限はスコープの上限まで（システム管理者の write のトークンは書き込みまで）") {
-    val admin = session(admin = true)
+  test("システム管理者も、メンバーでなければ非公開のリポジトリ・名前空間の権限を持たない（どのスコープのトークンでも）") {
     val key = (scopes: Set[Scope]) => session(admin = true, via = AuthVia.ApiKey(UUID.randomUUID(), scopes))
     val r = repo(Visibility.Private)
-    assertEquals(Access.role(Some(admin), r, Nil), Some(Role.Admin))
-    assertEquals(Access.role(Some(key(Set(Scope.Write))), r, Nil), Some(Role.Write))
-    assertEquals(Access.role(Some(key(Set(Scope.Read))), r, Nil), Some(Role.Read))
-    assertEquals(Access.role(Some(key(Set(Scope.Admin))), r, Nil), Some(Role.Admin))
-    assertEquals(Access.namespaceRole(key(Set(Scope.Write)), Nil), Some(Role.Write))
+    List(session(admin = true), key(Set(Scope.Write)), key(Set(Scope.Admin))).foreach { a =>
+      assertEquals(Access.role(Some(a), r, Nil), None)
+      assertEquals(Access.namespaceRole(a, Nil), None)
+      assertEquals(PackageAccess.role(Some(a), Some(Visibility.Private), Nil, false), None)
+    }
     // メンバーとしての権限はそのまま（作った名前空間は管理できる）
     val k = key(Set(Scope.Write))
     val nsAdmin = Member(UUID.randomUUID(), true, Some(k.userId), None, Role.Admin)

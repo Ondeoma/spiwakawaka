@@ -8,7 +8,8 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
 // メンバー（sruru のユーザーとグループ）と権限. base は名前空間かリポジトリの API の起点.
 // 名前空間のメンバーは、その中のすべてのリポジトリに効く（リポジトリの画面では「名前空間から」と出す）.
-case class Props(base: String, canEdit: Boolean)
+// admin: 管理画面から（自分を加えるボタンを出す）.
+case class Props(base: String, canEdit: Boolean, admin: Boolean = false)
 
 case class State(members: RV[List[MemberDto]] = RV(Nil), role: RV[String] = RV("write"))
 
@@ -32,6 +33,12 @@ def add(s: State, props: Props, p: Person): Unit = {
   Toasts.report(Api.addMember(props.base, req))(_ => { load(s, props); Store.reloadRepo() })
 }
 
+def canAddMe(s: State, props: Props) = computed {
+  props.admin && Store.me.v.exists(m => !s.members.v.exists(_.user.exists(_.id == m.id)))
+}
+def addMe(s: State, props: Props): Unit = Store.me.v.foreach(m =>
+  Toasts.report(Api.addMember(props.base, AddMemberReq(Some(m.id), None, s.role.v)))(_ => load(s, props)))
+
 def change(s: State, props: Props, m: MemberDto, role: String): Unit =
   Toasts.report(Api.updateMember(props.base, m.id, role))(_ => load(s, props))
 
@@ -51,6 +58,7 @@ val roles = List("read" -> "読み取り", "write" -> "書き込み", "admin" ->
       <div class="grow"><UserPicker :search="search" :onPick="p => add(s, props, p)" placeholder="ユーザー・グループを探して加える" /></div>
       <select v-model="s.role"><option v-for="r in roles" :value="r._1">{{ r._2 }}</option></select>
     </div>
+    <button v-if="canAddMe(s, props)" class="small me" @click="addMe(s, props)">＋ 自分を加える</button>
     <table class="list">
       <thead><tr><th>メンバー</th><th>権限</th><th></th></tr></thead>
       <tbody>
@@ -71,4 +79,5 @@ val roles = List("read" -> "読み取り", "write" -> "書き込み", "admin" ->
 
 <style scoped>
 .add { margin-bottom: .6rem; }
+.me { margin-bottom: .6rem; }
 </style>
