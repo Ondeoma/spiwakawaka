@@ -47,6 +47,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case ProtectionNotFound extends ErrorCode("SPIWAKAWAKA-2017", 404, "保護ブランチの規則が見つかりません")
   case ProtectionPatternInvalid extends ErrorCode("SPIWAKAWAKA-2018", 400, "ブランチのパターンが正しくありません")
   case RepoArchived extends ErrorCode("SPIWAKAWAKA-2019", 403, "アーカイブしたリポジトリは変更できません")
+  case MemberTargetNotFound extends ErrorCode("SPIWAKAWAKA-2038", 404, "名前空間・リポジトリが見つかりません")
   case LastAdminRequired extends ErrorCode("SPIWAKAWAKA-2020", 400, "管理者のメンバーを 1 人は残してください")
   case MirrorUrlInvalid
     extends ErrorCode("SPIWAKAWAKA-2021", 400, "取り込み元は http(s):// の URL で書いてください（URL に資格情報は入れないでください）")

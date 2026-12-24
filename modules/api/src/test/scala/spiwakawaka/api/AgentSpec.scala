@@ -53,7 +53,7 @@ class AgentSpec extends DbSuite {
             Some(CreateAgentReq("skakapo").asJson)
           ).flatMap(_.as[AgentAccountDto])
           // 期限なしは選べず、上限（既定 365 日）になる
-          k <- as(ac, Method.POST, s"/api/admin/agents/${a.id}/keys", Some(CreateAgentKeyReq("大阪").asJson))
+          k <- as(ac, Method.POST, s"/api/admin/agents/${a.id}/keys", Some(CreateAgentKeyReq("予備の環境").asJson))
             .flatMap(_.as[CreatedAgentKeyDto])
           _ = assert(k.key.startsWith("spw_") && k.info.expiresAt.isDefined, k)
           listed <- users.list(None)

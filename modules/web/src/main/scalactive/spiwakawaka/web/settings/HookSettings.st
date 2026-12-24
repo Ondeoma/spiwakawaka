@@ -76,7 +76,7 @@ def has(s: State, e: String) = s.events.mapC(_.contains(e))
     <label>URL <input type="url" v-model="s.url" required placeholder="https://"></label>
     <label v-if="s.kind.mapC(_ == &quot;webhook&quot;)">シークレット（変えるときだけ入れる） <input type="password" v-model="s.secret" autocomplete="new-password"></label>
     <fieldset><legend>送るイベント</legend>
-      <label v-for="e in HookEvent.all" class="check"><input type="checkbox" :checked="has(s, e)" @change="toggle(s, e, Dom.checked(event))"> {{ HookEvent.label(e) }}</label>
+      <label v-for="e in HookEvent.all" class="check"><input type="checkbox" :checked="has(s, e)" @change="toggle(s, e, event.checked)"> {{ HookEvent.label(e) }}</label>
     </fieldset>
     <label class="check"><input type="checkbox" v-model="s.active"> 有効</label>
     <div class="row"><span class="grow"></span><button type="button" class="ghost" @click="s.editing := None">やめる</button><button type="submit">保存</button></div>

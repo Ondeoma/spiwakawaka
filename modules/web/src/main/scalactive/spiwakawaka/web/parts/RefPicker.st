@@ -20,7 +20,7 @@ def pick(props: Props, v: String): Unit = props.onPick(v.stripPrefix("tag:"))
 </script>
 
 <template>
-  <select class="refpick" :value="props.current" @change="pick(props, Dom.value(event))">
+  <select class="refpick" :value="props.current" @change="pick(props, event.value)">
     <option v-if="s.names.mapC(!_.exists(n => n.stripPrefix(&quot;tag:&quot;) == props.current))" :value="props.current">{{ props.current }}</option>
     <option v-for="n in s.names" :value='n.stripPrefix("tag:")'>{{ label(n) }}</option>
   </select>

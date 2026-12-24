@@ -56,6 +56,10 @@ trait RouteSupport extends RouteHelpers {
   protected def sessionOnly(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
     authed(req)(s => if s.isSession then f(s) else err(ErrorCode.SessionOnly))
 
+  /** 画面のセッションのシステム管理者だけ（見えないもののメンバーを変える. キーが漏れても、自分を加えて中身を読めないようにする）. */
+  protected def sessionAdmin(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
+    sessionOnly(req)(s => if s.canAdmin then f(s) else err(ErrorCode.AdminOnly))
+
   override protected def bodyTooLarge: sbirds.shared.ErrorCode = ErrorCode.RequestTooLarge
 
   // 本文の上限を掛けてから読む（超えたら 413）

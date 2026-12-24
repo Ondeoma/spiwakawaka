@@ -8,7 +8,6 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.implicits.*
 import org.typelevel.ci.CIString
-import sbirds.shared.*
 import spiwakawaka.core.Visibility
 import spiwakawaka.db.{DbSuite, UserStore}
 import spiwakawaka.shared.*
@@ -45,6 +44,17 @@ class AdminMemberSpec extends DbSuite {
         nss <- as(ac, Method.GET, "/api/admin/namespaces").flatMap(_.as[List[AdminNamespaceDto]])
         _ = assertEquals(nss.find(_.name == ns).map(x => (x.visible, x.admins)), Some((false, 1)))
         me = AddMemberReq(Some(adminS.userId), None, "read").asJson
+        // 変えるのは画面だけ（admin スコープのキーは一覧を読めるが、自分を加えて中身を読めない）
+        k <- ApiTestEnv.token(xa, adminS, List("read", "write", "admin"))
+        byKey = (m: Method, path: String, body: Option[Json]) => {
+          val r =
+            Request[IO](m, Uri.unsafeFromString(path)).putHeaders(Header.Raw(CIString("Authorization"), s"Bearer $k"))
+          env.w.api.orNotFound.run(body.fold(r)(r.withEntity(_))).map(_.status)
+        }
+        ks <- List(s"/api/admin/repos/$full/members", s"/api/admin/namespaces/$ns/members").traverse(path =>
+          (byKey(Method.GET, path, None), byKey(Method.POST, path, Some(me))).tupled
+        )
+        _ = assertEquals(ks.distinct, List((Status.Ok, Status.Forbidden)))
         added <- as(ac, Method.POST, s"/api/admin/repos/$full/members", Some(me))
         now <- as(ac, Method.GET, s"/api/repos/$full")
         _ = assertEquals((added.status, now.status), (Status.NoContent, Status.Ok))
@@ -52,6 +62,14 @@ class AdminMemberSpec extends DbSuite {
         ms <- as(ac, Method.GET, s"/api/admin/namespaces/$ns/members").flatMap(_.as[List[MemberDto]])
         last <- as(ac, Method.DELETE, s"/api/admin/namespaces/$ns/members/${ms.head.id}")
         _ = assertEquals((ms.size, last.status), (1, Status.BadRequest))
+        // 加え直しの形で権限を下げることもできない
+        down <- as(
+          ac,
+          Method.POST,
+          s"/api/admin/namespaces/$ns/members",
+          Some(AddMemberReq(Some(ownerS.userId), None, "read").asJson)
+        )
+        _ = assertEquals(down.status, Status.BadRequest)
         log <- env.w.audit.auditList(50)
       } yield assert(log.exists(a => a.action == "member.add" && a.target.contains(full)))
     }

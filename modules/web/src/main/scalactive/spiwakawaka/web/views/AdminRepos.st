@@ -1,9 +1,6 @@
 <script lang="scala">
 import spiwakawaka.web.*
-import spiwakawaka.shared.*
 import spiwakawaka.web.parts.*
-
-import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
 // 管理（システム管理者）: すべての名前空間とリポジトリの名前とメンバー. 見えないものも扱える（コードなどの中身は出さない）.
 /** 一覧の 1 行（path は管理用の API の起点. href は通常の画面）. */

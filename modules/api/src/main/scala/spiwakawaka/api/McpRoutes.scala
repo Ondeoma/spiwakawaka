@@ -18,8 +18,9 @@ import spiwakawaka.shared.*
  * MCP（Model Context Protocol、Streamable HTTP の JSON 応答）。`POST /mcp` にアクセストークン（Bearer）で接続する。
  * どのツールも内部で REST API を同じトークンで呼ぶので、権限・スコープ・履歴（経路 mcp）は REST API と同じになる。
  * 専用のツールがない操作も list_api_endpoints と call_api でできる（画面でできることはすべて）。
+ *
+ * @param oauth Claude Code などに OAuth（sruru）で使わせるとき、リソースのメタデータと 401 の場所の知らせを出す.
  */
-/** oauth: Claude Code などに OAuth（sruru）で使わせるとき、リソースのメタデータと 401 の場所の知らせを出す. */
 final class McpRoutes(api: HttpRoutes[IO],
                       sessions: SessionAuth,
                       publicUrl: String,

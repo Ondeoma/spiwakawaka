@@ -36,7 +36,7 @@ final class AgentRoutes(db: Transactor[IO], audit: AuditStore, cfg: ApiConfig, v
     override val maxKeyDays = Some(cfg.tokenMaxDays)
 
     def admin(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
-      sessionOnly(req)(s => if s.canAdmin then f(s) else err(ErrorCode.AdminOnly))
+      sessionAdmin(req)(f)
 
     def audit(s: AuthSession, action: String, agent: UUID, detail: Json): IO[Unit] =
       AgentRoutes.this.audit.audit(Some(s.userId), s.viaString, action, Some(agent.toString), detail)

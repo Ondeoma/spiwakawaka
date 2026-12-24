@@ -60,8 +60,7 @@ def viewedNow(s: State, props: Props, i: Int) =
 /** 印を付けた後に、差分が変わったもの. */
 def changedSince(s: State, props: Props, i: Int) =
   props.viewed.mapC(_.get(pathOf(props.diff.files(i))).exists(_ != digestOf(s, props, i)))
-def setViewed(s: State, props: Props, i: Int, e: dom.Event): Unit = {
-  val on = e.target.asInstanceOf[dom.html.Input].checked
+def setViewed(s: State, props: Props, i: Int, on: Boolean): Unit = {
   s.flip := s.flip.v - i
   props.onViewed.foreach(_((pathOf(props.diff.files(i)), Option.when(on)(digestOf(s, props, i)))))
 }
@@ -200,7 +199,6 @@ def sign(k: String): String = k match { case "add" => "+"; case "del" => "-"; ca
 /** 中身が出ない変更（空白だけの違い・権限だけの変更・中身の同じ名前の変更）. */
 def nothingShown(f: FileDiffDto): Boolean = !f.binary && !f.truncated && f.hunks.isEmpty
 val changes = Map("add" -> "追加", "delete" -> "削除", "modify" -> "変更", "rename" -> "名前の変更", "copy" -> "コピー")
-def wsChanged(e: dom.Event): Unit = DiffPrefs.setWs(e.target.asInstanceOf[dom.html.Select].value)
 </script>
 
 <template>
@@ -210,7 +208,7 @@ def wsChanged(e: dom.Event): Unit = DiffPrefs.setWs(e.target.asInstanceOf[dom.ht
       <span class="small muted grow">{{ props.diff.files.size }} ファイル ・ <span class="add">+{{ props.diff.additions }}</span> <span class="del">-{{ props.diff.deletions }}</span>
         <template v-if="props.diff.truncated"> ・ 大きいので一部だけを出しています</template>
         <template v-if="props.onViewed.isDefined"> ・ 確認済み {{ viewedCount(s, props) }} / {{ props.diff.files.size }}</template></span>
-      <select class="small" @change="wsChanged(event)" title="空白の違いの扱い">
+      <select class="small" @change="DiffPrefs.setWs(event.value)" title="空白の違いの扱い">
         <option v-for="o in DiffPrefs.wsOptions" :value="o._1" :selected="DiffPrefs.ws.mapC(_ == o._1)">{{ o._2 }}</option>
       </select>
       <span class="seg">
@@ -237,7 +235,7 @@ def wsChanged(e: dom.Event): Unit = DiffPrefs.setWs(e.target.asInstanceOf[dom.ht
             <span class="grow"></span>
             <span v-if="changedSince(s, props, fi._2)" class="small changed">確認した後に変わりました</span>
             <a v-if="fileHref(props, fi._1).isDefined" :href='fileHref(props, fi._1).getOrElse("")' class="small" @click.stop="()">ファイルを見る</a>
-            <label v-if="props.onViewed.isDefined" class="small viewed" @click.stop="()"><input type="checkbox" :checked="viewedNow(s, props, fi._2)" @change="setViewed(s, props, fi._2, event)"> 確認済み</label>
+            <label v-if="props.onViewed.isDefined" class="small viewed" @click.stop="()"><input type="checkbox" :checked="viewedNow(s, props, fi._2)" @change="setViewed(s, props, fi._2, event.checked)"> 確認済み</label>
           </div>
           <div v-if="isOpen(s, props, fi._2)" class="code-view">
             <div v-if="hasImages(props, fi._1)" class="imgdiff">

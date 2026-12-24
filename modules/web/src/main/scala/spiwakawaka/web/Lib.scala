@@ -7,6 +7,7 @@ export sbirds.web.{
   Backdrop,
   Dialog,
   DialogReq,
+  Dom,
   Fallback,
   Formats,
   Images,

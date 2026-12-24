@@ -96,20 +96,23 @@ final class MemberRoutes(repos: RepoStore,
   private def getAdminRepos(req: Request[IO]): IO[Response[IO]] = admin(req)(s => repos.adminRepos(s).flatMap(Ok(_)))
 
   private def adminMembers(req: Request[IO], t: IO[Option[Target]]): IO[Response[IO]] =
-    adminTarget(req, t)((_, t) => t.members.flatMap(svc.members).flatMap(Ok(_)))
+    admin(req)(_ => found(t)(t => t.members.flatMap(svc.members).flatMap(Ok(_))))
 
   private def postAdminMember(req: Request[IO], t: IO[Option[Target]]): IO[Response[IO]] =
-    adminTarget(req, t)((s, t) => body[AddMemberReq](req)(addMember(s, t, _)))
+    changeTarget(req, t)((s, t) => body[AddMemberReq](req)(addMember(s, t, _)))
 
   private def patchAdminMember(req: Request[IO], t: IO[Option[Target]], id: UUID): IO[Response[IO]] =
-    adminTarget(req, t)((s, t) => body[UpdateMemberReq](req)(updateMember(s, t, id, _)))
+    changeTarget(req, t)((s, t) => body[UpdateMemberReq](req)(updateMember(s, t, id, _)))
 
   private def deleteAdminMember(req: Request[IO], t: IO[Option[Target]], id: UUID): IO[Response[IO]] =
-    adminTarget(req, t)((s, t) => removeMember(s, t, id))
+    changeTarget(req, t)((s, t) => removeMember(s, t, id))
 
-  private def adminTarget(req: Request[IO], t: IO[Option[Target]])(
-    f: (AuthSession, Target) => IO[Response[IO]]): IO[Response[IO]] =
-    admin(req)(s => t.flatMap(_.fold(err(ErrorCode.NamespaceNotFound))(f(s, _))))
+  /** メンバーを変えるのは画面からだけ（一覧は admin スコープのキーでも読める）. */
+  private def changeTarget(req: Request[IO], t: IO[Option[Target]])(
+    f: (AuthSession, Target) => IO[Response[IO]]): IO[Response[IO]] = sessionAdmin(req)(s => found(t)(f(s, _)))
+
+  private def found(t: IO[Option[Target]])(f: Target => IO[Response[IO]]): IO[Response[IO]] =
+    t.flatMap(_.fold(err(ErrorCode.MemberTargetNotFound))(f))
 
   private def namespaceTarget(ns: String): IO[Option[Target]] = repos.namespace(ns).map(_.map(OfNamespace(_)))
   private def repoTarget(ns: String, name: String): IO[Option[Target]] = repos.repo(ns, name).map(_.map(OfRepo(_)))
@@ -144,8 +147,14 @@ final class MemberRoutes(repos: RepoStore,
       case (None, _, _) => err(ErrorCode.RoleInvalid)
       case (_, None, None) | (_, Some(_), Some(_)) => err(ErrorCode.MemberTargetRequired)
       case (Some(role), u, g) =>
-        repos.addMember(t.nsId, t.repoId, u, g, role) *>
-          audit.by(Actor.of(s), "member.add", Some(t.name), r.asJson) *> NoContent()
+        t.members.flatMap { ms =>
+          // すでにいる相手なら権限の変更になるので、変更と同じように確かめる（リポジトリの一覧には名前空間のメンバーも混ざる）
+          val cur = ms.find(m => m.namespace == t.nsId.isDefined && m.userId == u && m.groupName == g)
+          if role != Role.Admin && cur.exists(m => !keepsAdmin(ms, m.id)) then err(ErrorCode.LastAdminRequired)
+          else
+            repos.addMember(t.nsId, t.repoId, u, g, role) *>
+              audit.by(Actor.of(s), "member.add", Some(t.name), r.asJson) *> NoContent()
+        }
     }
 
   /** 管理者を 1 人も残さない変更は断る。 */

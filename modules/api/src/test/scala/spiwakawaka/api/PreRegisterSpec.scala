@@ -1,6 +1,5 @@
 package spiwakawaka.api
 
-import cats.effect.*
 import spiwakawaka.db.{DbSuite, UserStore}
 
 class PreRegisterSpec extends DbSuite {

@@ -164,7 +164,7 @@ object ApiCatalog {
     Endpoint(
       "GET",
       "/api/admin/namespaces/{namespace}/members",
-      "名前空間のメンバー（管理者。追加は POST、変更・削除は PATCH・DELETE …/members/{id}。/api/admin/repos/{repo}/members も同じ）"
+      "名前空間のメンバー（管理者。追加は POST、変更・削除は PATCH・DELETE …/members/{id} で、画面からだけ使える。/api/admin/repos/{repo}/members も同じ）"
     ),
     Endpoint("GET", "/api/admin/stats", "全体の数（管理者）"),
     Endpoint("GET", "/api/admin/audit", "監査ログ（管理者）"),

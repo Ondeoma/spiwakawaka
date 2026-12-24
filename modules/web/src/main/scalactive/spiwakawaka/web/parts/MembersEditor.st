@@ -65,7 +65,7 @@ val roles = List("read" -> "読み取り", "write" -> "書き込み", "admin" ->
         <tr v-for="m in s.members" :key="m.id">
           <td>{{ who(m) }} <span v-if="m.inherited" class="badge">名前空間から</span></td>
           <td>
-            <select v-if="editable(props, m)" :value="m.role" @change="change(s, props, m, Dom.value(event))">
+            <select v-if="editable(props, m)" :value="m.role" @change="change(s, props, m, event.value)">
               <option v-for="r in roles" :value="r._1">{{ r._2 }}</option></select>
             <span v-else>{{ Fmt.roles.getOrElse(m.role, m.role) }}</span>
           </td>

@@ -50,8 +50,7 @@ def markViewed(s: State, props: Props, v: (String, Option[String])): Unit =
 def onViewed(s: State, props: Props): Option[((String, Option[String])) => Unit] =
   Option.when(Store.loggedIn.v && s.since.v.isEmpty)(v => markViewed(s, props, v))
 def viewedNow(s: State) = computed { if (s.since.v.isEmpty) s.viewed.v else Map.empty[String, String] }
-def sinceChanged(s: State, props: Props, e: org.scalajs.dom.Event): Unit = {
-  val v = e.target.asInstanceOf[org.scalajs.dom.html.Select].value
+def sinceChanged(s: State, props: Props, v: String): Unit = {
   s.since := Option(v).filter(_.nonEmpty)
   s.diff := None
   loadDiff(s, props)
@@ -273,7 +272,7 @@ val methods = List("merge" -> "マージコミットを作る", "squash" -> "1 �
     <template v-if='s.tab.mapC(_ == "diff")'>
       <div class="row small">
         <span v-if="canLine(s)" class="muted grow">行番号（右の列）を押すと、その行にコメントや変更の提案を書けます。</span>
-        <select v-if="lastReviewed(s).mapC(_.isDefined)" class="small" @change="sinceChanged(s, props, event)" title="差分の範囲">
+        <select v-if="lastReviewed(s).mapC(_.isDefined)" class="small" @change="sinceChanged(s, props, event.value)" title="差分の範囲">
           <option value="" :selected="s.since.mapC(_.isEmpty)">すべての変更</option>
           <option :value='lastReviewed(s).v.getOrElse("")' :selected="s.since.mapC(_.isDefined)">前回の自分のレビュー（{{ lastReviewed(s).v.map(_.take(7)).getOrElse("") }}）からの変更</option>
         </select>

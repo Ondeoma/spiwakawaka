@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import doobie.Transactor
 import org.http4s.HttpRoutes
 import org.http4s.client.Client
-import sbirds.auth.{IdpDirectory, OidcClient, SecretBox}
+import sbirds.auth.{IdpDirectory, OidcClient}
 import sbirds.http.UserEventRoutes
 import sbirds.net.NetGuard
 import spiwakawaka.db.*

@@ -1121,7 +1121,6 @@ class GitHttpSpec extends DbSuite {
   }
   withDb("シークレットを使えるブランチ・タグ: API で置き・変え、合わない ref・同じ名前のタグ・プルリクエストのジョブには渡さない") { xa =>
     import doobie.implicits.*
-    import doobie.postgres.implicits.*
     import spiwakawaka.core.JobSpec
     import spiwakawaka.db.ClaimedJob
     (ApiTestEnv.resource(xa), EmberClientBuilder.default[IO].build).tupled.use { (env, http) =>
