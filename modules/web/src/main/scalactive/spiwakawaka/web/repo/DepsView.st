@@ -128,7 +128,7 @@ def chip(s: State, v: Boolean) = s.outdated.mapC(o => if (o == v) "chip active" 
 .head { display: flex; align-items: center; gap: .6rem; margin-bottom: .8rem; flex-wrap: wrap; }
 .panel h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
 .newer { font-weight: 700; color: var(--accent); }
-.badge.sev-critical { background: var(--danger); color: #fff; }
+.badge.sev-critical { background: var(--danger); color: var(--on-accent); }
 .badge.sev-high { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
 .badge.sev-medium { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .badge.sev-low { background: var(--hover); color: var(--muted); }

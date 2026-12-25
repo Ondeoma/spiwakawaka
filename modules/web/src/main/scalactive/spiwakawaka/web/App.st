@@ -100,7 +100,7 @@ def framed = bare.mapC(!_)
 .ghost-link { color: var(--fg); white-space: nowrap; }
 .bell { position: relative; text-decoration: none; padding: 0 .2rem; }
 .bell .count { position: absolute; top: -.45rem; right: -.55rem; min-width: 1.1rem; padding: 0 .25rem; border-radius: 999px;
-  background: var(--danger); color: #fff; font-size: .68rem; line-height: 1.1rem; text-align: center; }
+  background: var(--danger); color: var(--on-accent); font-size: .68rem; line-height: 1.1rem; text-align: center; }
 .spacer { flex: 1; }
 .me { position: relative; }
 .menu { position: absolute; right: 0; top: 2.4rem; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow);
