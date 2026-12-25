@@ -109,4 +109,13 @@ class IdpUserEventsSpec extends DbSuite {
       off <- (ApiTestEnv.resource(xa), EmberClientBuilder.default[IO].build).tupled.use((env, http) => post(http, env))
     } yield assertEquals((on, off), (Status.Unauthorized, Status.NotFound))
   }
+
+  withDb("値の変更の知らせで、名前・メールアドレス・画像をログインを待たずに合わせる") { xa =>
+    val users = new UserStore(xa)
+    for {
+      s <- user(xa, unique("名前を変える人"))
+      u <- users.find(s.userId).map(_.get)
+      _ <- sbirds.testkit.IdpUpdatedCheck(xa, new IdpUserEvents(users), u.sub)
+    } yield ()
+  }
 }

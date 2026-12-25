@@ -46,4 +46,23 @@ class AvatarSyncSpec extends DbSuite {
       _ = assertEquals(d, Some("https://idp.example/c.png"))
     } yield ()).guarantee(IO(IdpAvatar.set(false)))
   }
+
+  withDb("連携を ON にしても、IdP のアイコンの URL がまだ無い人は登録したアイコンのまま. 変更の知らせが来たら IdP のアイコンになる") { xa =>
+    val users = new UserStore(xa)
+    val sub = s"test:${java.util.UUID.randomUUID()}"
+    (for {
+      u <- users.upsert(sub, "まだ", None, None)
+      url = users.find(u.id).map(_.flatMap(_.avatarUrl))
+      own = s"/api/users/${u.id}/avatar?v=1"
+      _ <- users.setAvatar(u.id, Some("avatars/k1"), Some(own))
+      _ <- IO(IdpAvatar.set(true))
+      _ <- users.applyAvatarSync(true)
+      // picture の無いログインでも消えない
+      _ <- users.upsert(sub, "まだ", None, None)
+      _ <- url.map(assertEquals(_, Some(own)))
+      picture = Some("https://idp.example/a.png")
+      _ <- users.updateFromIdp(sub, sbirds.auth.IdpProfile(None, None, None, picture, None))
+      _ <- url.map(assertEquals(_, picture))
+    } yield ()).guarantee(IO(IdpAvatar.set(false)))
+  }
 }
