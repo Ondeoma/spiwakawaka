@@ -96,7 +96,7 @@ def has(s: State, e: String) = s.events.mapC(_.contains(e))
       <tbody>
         <tr v-for="d in s.deliveries" :key="d.id">
           <td><span :class="statusClass(d.status)">{{ d.status.map(_.toString).getOrElse("—") }}</span></td>
-          <td>{{ d.event }}</td><td>{{ Fmt.ago(d.createdAt) }}</td><td>{{ d.attempts }} 回</td>
+          <td>{{ d.event }}</td><td :title="Fmt.dateTime(d.createdAt)">{{ Fmt.ago(d.createdAt) }}</td><td>{{ d.attempts }} 回</td>
           <td class="muted resp">{{ d.response.getOrElse("") }}</td>
         </tr>
         <tr v-if="s.deliveries.mapC(_.isEmpty)"><td class="empty">まだ送っていません</td></tr>

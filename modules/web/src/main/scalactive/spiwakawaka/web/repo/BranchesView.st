@@ -55,7 +55,7 @@ def newPull(props: Props, b: String): String = s"/${props.full}/pulls/new?source
           <td><RouterLink :to="Paths.tree(props.full, b.name)">{{ b.name }}</RouterLink>
             <span v-if="b.isDefault" class="badge">既定</span>
             <span v-if="b.protectedBy.isDefined" class="badge" :title='"保護: " + b.protectedBy.getOrElse("")'>保護</span></td>
-          <td class="small hide-sp">{{ b.commit.title }} <span class="muted">{{ Fmt.ago(b.commit.author.at) }}</span></td>
+          <td class="small hide-sp">{{ b.commit.title }} <span class="muted" :title="Fmt.dateTime(b.commit.author.at)">{{ Fmt.ago(b.commit.author.at) }}</span></td>
           <td class="small muted hide-sp">{{ b.ahead.zip(b.behind).fold("")((x, y) => s"${x} 先・${y} 後") }}</td>
           <td class="right nowrap">
             <RouterLink v-if="Store.canWrite.v && !b.isDefault" :to="newPull(props, b.name)" class="btn small">プルリクエスト</RouterLink>

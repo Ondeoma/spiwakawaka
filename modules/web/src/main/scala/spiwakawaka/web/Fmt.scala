@@ -6,7 +6,7 @@ import spiwakawaka.shared.*
 object Fmt {
 
   // 日時の表示（2026/11/15 09:30・「3分前」）は sbirds-lib
-  export sbirds.web.Dates.{ago, dateTime}
+  export sbirds.web.Dates.{ago, at, dateTime}
 
   /** 大きさ（数と単位の間で行を折らないよう、空白を折らない空白にする）. */
   def bytes(n: Long): String = Bytes.format(n).replace(' ', '\u00a0')

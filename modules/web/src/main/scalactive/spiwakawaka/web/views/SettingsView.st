@@ -1,7 +1,7 @@
 <script lang="scala">
 import spiwakawaka.web.*
 import org.scalajs.dom
-import spiwakawaka.web.parts.{ApiTokenSettings, Avatar}
+import spiwakawaka.web.parts.{ApiTokenSettings, Avatar, TimeSettings}
 
 // 個人設定: 名前・アイコン・画面の色、Git の操作とアクセストークン（API・MCP と共通）
 case class State(name: RV[String] = RV(""), uploading: ActionState)
@@ -56,6 +56,7 @@ def helperCmd = "git config --global credential.helper store"
       </form>
       <div class="field"><span>画面の色</span>
         <div class="chips"><button v-for="t in Theme.options" :class="themeChip(t._1)" @click="Theme.set(t._1)">{{ t._2 }}</button></div></div>
+      <TimeSettings />
     </section>
 
     <section class="panel">

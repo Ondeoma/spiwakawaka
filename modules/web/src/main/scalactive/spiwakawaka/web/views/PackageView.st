@@ -119,7 +119,7 @@ def isPublic(s: State) = pkg(s).mapC(_.exists(_.visibility == "public"))
               <td><a href="#" class="ver" :title="v.version" @click.prevent="toggle(s, v.version)"><code>{{ label(v) }}</code></a>
                 <span v-for="t in v.tags" class="badge">{{ t }}</span></td>
               <td class="small muted hide-sp">{{ v.author.map(_.name).getOrElse("") }}</td>
-              <td class="small muted nowrap">{{ Fmt.ago(v.updatedAt) }}</td>
+              <td class="small muted nowrap" :title="Fmt.dateTime(v.updatedAt)">{{ Fmt.ago(v.updatedAt) }}</td>
               <td class="small muted right nowrap">{{ v.files.size }} ファイル ・ {{ Fmt.bytes(v.size) }}</td>
               <td class="right"><button v-if="isAdmin(s)" class="ghost small" title="この版を消す" aria-label="この版を消す" @click="removeVersion(s, props, v.version)">✕</button></td>
             </tr>

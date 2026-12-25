@@ -88,7 +88,7 @@ def statLine(s: State) = s.stats.mapC(_.map(x =>
               <td><span v-for="l in r.labels" class="badge">{{ l }}</span></td>
               <td><span v-if="r.disabled" class="badge st-ng">停止中</span><span v-else-if="r.online" class="badge st-ok">接続中</span><span v-else class="badge">未接続</span></td>
               <td>{{ r.running }} / {{ r.capacity }}</td>
-              <td class="small muted hide-sp">{{ r.lastSeenAt.map(Fmt.ago).getOrElse("なし") }}</td>
+              <td class="small muted hide-sp" :title='r.lastSeenAt.map(Fmt.dateTime).getOrElse("")'>{{ r.lastSeenAt.map(Fmt.ago).getOrElse("なし") }}</td>
               <td class="right nowrap"><button class="small" @click="toggleRunner(s, r)">{{ if (r.disabled) "再開" else "止める" }}</button>
                 <button class="small danger" @click="removeRunner(s, r)">消す</button></td>
             </tr>
@@ -127,7 +127,7 @@ def statLine(s: State) = s.stats.mapC(_.map(x =>
           <tr v-for="u in s.users" :key="u.id">
             <td>{{ u.name }} <span class="muted small">{{ u.login }}</span> <span v-if="u.idpRevoked" class="badge st-ng" title="sruru で使えなくなった人（sruru で戻すと自動で戻る）">IdP で停止中</span></td>
             <td class="small hide-sp">{{ u.groups.mkString(", ") }}</td>
-            <td class="small muted hide-sp">{{ u.lastLoginAt.map(Fmt.ago).getOrElse("") }}</td>
+            <td class="small muted hide-sp" :title='u.lastLoginAt.map(Fmt.dateTime).getOrElse("")'>{{ u.lastLoginAt.map(Fmt.ago).getOrElse("") }}</td>
             <td><button class="small" @click="toggleAdmin(s, u)">{{ if (u.isAdmin) "管理者" else "一般" }}</button></td>
             <td><button class="small" @click="toggleDisabled(s, u)">{{ if (u.disabled) "停止中" else "利用中" }}</button></td>
           </tr>

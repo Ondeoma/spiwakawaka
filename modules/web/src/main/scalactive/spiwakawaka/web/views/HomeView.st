@@ -49,7 +49,7 @@ def evText(e: EventDto): String = Events.describe(e)
         <ul class="plain">
           <li v-for="e in events(s)" :key="e.id" class="small">
             <RouterLink :to="Paths.repo(e.repo)">{{ e.repo }}</RouterLink> {{ evText(e) }}
-            <div class="muted">{{ Fmt.ago(e.at) }}</div>
+            <div class="muted" :title="Fmt.dateTime(e.at)">{{ Fmt.ago(e.at) }}</div>
           </li>
           <li v-if="events(s).mapC(_.isEmpty)" class="empty">ありません</li>
         </ul>

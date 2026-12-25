@@ -255,7 +255,7 @@ val changes = Map("add" -> "追加", "delete" -> "削除", "modify" -> "変更",
                     <td :class="sideClass(r.r)" v-html="html(hh.html, r.r)"></td>
                   </tr>
                   <tr v-for="c in notesAt(s, props, fi._1, r.r.map(_._1))" :key="c.id" class="note"><td colspan="4">
-                    <b class="small">{{ c.author.map(_.name).getOrElse("") }}</b> <span class="small muted">{{ Fmt.ago(c.createdAt) }}</span>
+                    <b class="small">{{ c.author.map(_.name).getOrElse("") }}</b> <span class="small muted" :title="Fmt.dateTime(c.createdAt)">{{ Fmt.ago(c.createdAt) }}</span>
                     <CommentBody :c="c" :canApply="props.canApply" :onApply="props.onApply" />
                   </td></tr>
                 </template>
@@ -272,7 +272,7 @@ val changes = Map("add" -> "追加", "delete" -> "削除", "modify" -> "変更",
                     <td class="src"><span class="mk">{{ sign(li._1.kind) }} </span><span v-html='hh.html.mapC(_.lift(li._2).getOrElse(""))'></span></td>
                   </tr>
                   <tr v-for="c in notesAt(s, props, fi._1, Some(li._1))" :key="c.id" class="note"><td colspan="3">
-                    <b class="small">{{ c.author.map(_.name).getOrElse("") }}</b> <span class="small muted">{{ Fmt.ago(c.createdAt) }}</span>
+                    <b class="small">{{ c.author.map(_.name).getOrElse("") }}</b> <span class="small muted" :title="Fmt.dateTime(c.createdAt)">{{ Fmt.ago(c.createdAt) }}</span>
                     <CommentBody :c="c" :canApply="props.canApply" :onApply="props.onApply" />
                   </td></tr>
                 </template>

@@ -79,7 +79,7 @@ def cacheTotal(s: State) = s.caches.mapC(cs => Fmt.bytes(cs.map(_.size).sum))
   <table class="list">
     <tbody>
       <tr v-for="x in s.list" :key="x.name">
-        <td><code>{{ x.name }}</code><div class="small muted">{{ refsLabel(x) }}</div></td><td class="small muted">{{ Fmt.ago(x.updatedAt) }}</td>
+        <td><code>{{ x.name }}</code><div class="small muted">{{ refsLabel(x) }}</div></td><td class="small muted" :title="Fmt.dateTime(x.updatedAt)">{{ Fmt.ago(x.updatedAt) }}</td>
         <td class="actions"><button class="small" @click="edit(s, x)">変える</button> <button class="danger small" @click="remove(s, props, x)">消す</button></td>
       </tr>
       <tr v-if="s.list.mapC(_.isEmpty)"><td class="empty">シークレットはありません</td></tr>
