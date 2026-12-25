@@ -2,6 +2,8 @@
 # API と Git（Smart HTTP）を一通り確かめる（開発用のログインが有効なサーバーに対して）。例: scripts/smoke.sh http://localhost:8126
 # 要るもの: curl・git・python3
 set -euo pipefail
+# パイプで受けて探す. grep -q は途中で読むのをやめ、pipefail のもとで前のコマンドが書き込みに失敗することがあるので使わない
+has() { grep "$@" >/dev/null; }
 BASE=${1:-http://localhost:8126}
 # sbirds-lib の CSRF は、Cookie 付きで出どころのヘッダーが無い POST を断る. 画面からの要求と同じく Sec-Fetch-Site を付ける
 curl() { command curl -H 'Sec-Fetch-Site: same-origin' "$@"; }
@@ -75,7 +77,7 @@ S="$BASE/api/search"
 [ "$(api "$TA" "$S/references?q=pgV&repo=$NS/app" | j "[(h['path'], [l['line'] for l in h['lines'] if l['hit']]) for h in d['hits']]")" = "[('build.sbt', [2])]" ] && ok "使用箇所を探す（定義の行は除く）" || ng "使用箇所の検索"
 [ "$(api "$TB" "$S/code?q=abc-1&repo=$NS/app" | j "d['files']")" = 0 ] && ok "読めないリポジトリは結果に出ない" || ng "検索の権限"
 REFS=$(api "$TA" -H 'Accept: application/json, text/event-stream' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"find_references\",\"arguments\":{\"name\":\"pgV\",\"repo\":\"$NS/app\"}}}" "$BASE/mcp" | j "d['result']['content'][0]['text']")
-echo "$REFS" | grep -q "$NS/app: 1 ファイル・1 か所" && ok "MCP の find_references" || ng "MCP の find_references"
+echo "$REFS" | has "$NS/app: 1 ファイル・1 か所" && ok "MCP の find_references" || ng "MCP の find_references"
 
 echo "メンバー・公開"
 B_ID=$(curl -sS -b "$B" "$BASE/api/me" | j "d['id']")
@@ -103,7 +105,7 @@ B_LOGIN=$(curl -sS -b "$B" "$BASE/api/me" | j "d['login']")
 N3=$(api "$TA" -d '{"title":"コードオーナー","sourceBranch":"owners","targetBranch":"main"}' "$R/pulls" | j "d['pull']['number']")
 api "$TA" -d '{"method":"merge","deleteBranch":true}' "$R/pulls/$N3/merge" >/dev/null
 api "$TA" -X PUT -d '{"pattern":"main","requirePr":true,"allowForce":false,"allowDelete":false,"requiredApprovals":0,"requiredChecks":[],"adminsBypass":false,"requireCodeOwners":true}' "$R/protections/$PID" >/dev/null
-api "$TA" "$R/pulls/$N2" | j "' '.join(d['blockers'])" | grep -q "コードオーナー" && ok "コードオーナーの承認が無ければマージできない" || ng "コードオーナー"
+api "$TA" "$R/pulls/$N2" | j "' '.join(d['blockers'])" | has "コードオーナー" && ok "コードオーナーの承認が無ければマージできない" || ng "コードオーナー"
 api "$TB" -d '{"state":"approve"}' "$R/pulls/$N2/reviews" >/dev/null
 [ "$(api "$TA" "$R/pulls/$N2" | j "d['canMerge']")" = True ] && ok "コードオーナーが承認するとマージできる" || ng "コードオーナーの承認"
 # レビューの依頼と通知（依頼・メンション・既読）
@@ -132,7 +134,7 @@ echo "jar の中身" > "$WORK/smoke.jar"
 [ "$(curl -sS -u "x:$TA" "$MVN/smoke-1.0.jar.sha1")" = "$(shasum "$WORK/smoke.jar" | cut -c1-40)" ] && ok "チェックサム" || ng "チェックサム"
 [ "$(curl -sS -o /dev/null -w '%{http_code}' -u "x:$TA" --data-binary "別の中身" -X PUT "$MVN/smoke-1.0.jar")" = 409 ] && ok "公開した版は上書きできない" || ng "上書き"
 [ "$(curl -sS -o /dev/null -w '%{http_code}' -u "x:$TB" "$MVN/smoke-1.0.jar")" = 404 ] && ok "名前空間のメンバーでない人には見えない" || ng "パッケージの権限"
-curl -sS -u "x:$TA" "$BASE/api/packages/$NS/maven/jp/example/smoke/maven-metadata.xml" | grep -q "<release>1.0</release>" && ok "maven-metadata.xml" || ng "メタデータ"
+curl -sS -u "x:$TA" "$BASE/api/packages/$NS/maven/jp/example/smoke/maven-metadata.xml" | has "<release>1.0</release>" && ok "maven-metadata.xml" || ng "メタデータ"
 api "$TA" -X DELETE "$BASE/api/namespaces/$NS/packages/maven/jp.example:smoke" >/dev/null && ok "パッケージを消す"
 
 echo "パッケージ（コンテナ）"
