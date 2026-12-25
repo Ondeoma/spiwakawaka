@@ -67,7 +67,7 @@ def tab(s: State, v: Boolean) = s.unread.mapC(u => if (u == v) "active" else "")
 .notes { list-style: none; padding: 0; margin: 0; }
 .notes li { display: flex; gap: .7rem; align-items: flex-start; padding: .6rem .7rem; border-bottom: 1px solid var(--line); cursor: pointer; }
 .notes li:hover { background: var(--hover); }
-.notes li.read { opacity: .65; }
+.notes li.read { opacity: .8; }
 .ic { font-size: 1.1rem; }
 .t { font-weight: 600; overflow-wrap: anywhere; }
 </style>
