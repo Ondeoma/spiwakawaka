@@ -18,7 +18,7 @@ trait RouteSupport extends RouteHelpers {
   protected def sessions: SessionAuth
 
   /** POST だが読み取りだけの API（本文で条件を送るもの）。 */
-  private val readOnlyPosts = Set("/api/users/lookup")
+  private val readOnlyPosts = Set("/api/users/lookup", "/api/workflows/check")
   private def readOnlyPost(req: Request[IO]): Boolean = req.method == Method.POST &&
     readOnlyPosts.contains(req.pathInfo.renderString)
 
@@ -75,8 +75,16 @@ trait RouteSupport extends RouteHelpers {
 
   /** 本文を一時ファイルに受け取って f に渡す（大きさ付き）。max を超えたら FileTooLarge。 */
   protected def receiveFile(body: fs2.Stream[IO, Byte], max: Long)(
-    f: (fs2.io.file.Path, Long) => IO[Response[IO]]): IO[Response[IO]] =
-    TempUpload.receive(body, max)((tmp, size, _) => f(tmp, size)).flatMap(
+    f: (fs2.io.file.Path, Long) => IO[Response[IO]]): IO[Response[IO]] = received(body, max, Nil)((p, n, _) => f(p, n))
+
+  /** receiveFile の、中身の SHA-256（16 進）も渡す版。 */
+  protected def receiveHashed(body: fs2.Stream[IO, Byte], max: Long)(
+    f: (fs2.io.file.Path, Long, String) => IO[Response[IO]]): IO[Response[IO]] =
+    received(body, max, List("SHA-256"))((p, n, ds) => f(p, n, ds.head))
+
+  private def received(body: fs2.Stream[IO, Byte], max: Long, digests: List[String])(
+    f: (fs2.io.file.Path, Long, List[String]) => IO[Response[IO]]): IO[Response[IO]] =
+    TempUpload.receive(body, max, digests)(f).flatMap(
       _.fold(_ => err(ErrorCode.FileTooLarge, s"ファイルが大きすぎます（上限 ${Bytes.format(max)}）"), IO.pure)
     )
 

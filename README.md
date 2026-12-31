@@ -242,7 +242,25 @@ curl -fLO -u token:$SPW_TOKEN https://git.example.com/api/packages/sbirds/generi
   リポジトリの設定の Webhook に skea の受け口（汎用の Webhook）を登録します。skea は署名を確かめて、タスクキーを含むコミット・ブランチ・プルリクエストを拾います。
 - **stui**: リポジトリの設定の Webhook で種類を「stui」にし、stui のチャンネルの受信 Webhook の URL を入れます。
 - **skorimako**: `OTEL_EXPORTER_OTLP_ENDPOINT` で送ります。リポジトリの数・push・CI の待ち行列・ランナーの数などのメトリクスも出します。
-- **MCP**: `https://git.example.com/mcp` に、アクセストークンを `Authorization: Bearer` で付けてつなぎます。
+- **MCP**: `https://git.example.com/mcp` に、アクセストークンを `Authorization: Bearer` で付けてつなぎます。例（Claude Code）:
+
+  ```bash
+  claude mcp add --transport http spiwakawaka https://git.example.com/mcp --header "Authorization: Bearer spw_xxxxxxxx"
+  ```
+
+  ログインが OIDC（sruru）なら、トークンを付けずに OAuth でもつなげます。
+
+  | すること | ツール |
+  |---|---|
+  | コードを読む・探す | `list_repos`・`list_tree`・`read_file`・`search_code`・`find_symbol`・`find_references`・`list_commits`・`get_commit`・`compare` |
+  | CI を読む | `list_runs`（ブランチ・コミット・状態などで絞る）・`get_run`（手順ごとの状態と時間）・`get_run_log`（手順・失敗した手順だけ・語での検索・続き）・`wait_run`（終わるまで待つ。1 回 45 秒まで）・`check_workflow` |
+  | CI を動かす | `run_workflow`・`rerun_run`・`cancel_run` |
+  | プルリクエスト | `list_pulls`・`get_pull`・`create_pull`・`comment_pull`・`review_pull`・`merge_pull` |
+  | リポジトリ | `get_repo`・`get_repo_settings`（シークレットは名前だけ）・`create_repo`・`write_file` |
+  | リリース・パッケージ・依存 | `list_releases`・`get_release`（添付の SHA-256）・`list_packages`・`get_package`・`get_dependencies` |
+  | そのほか | `list_api_endpoints`・`get_api`（GET だけ）・`call_api`（変更もできる） |
+
+  読むだけのツールには `readOnlyHint`、取り消せない変更には `destructiveHint` の印が付き、読み取り専用のトークンでは変更のツールは使えません。
   skakapo などの AI エージェントには、管理 →「エージェント」で作るエージェント専用アカウント（ログインしない）のキーを使えます。
   キーはいつも参照のみ（期限は `TOKEN_MAX_DAYS` まで。発行したときに一度だけ表示し、保存はハッシュだけ）で、コード検索・履歴・プルリクエスト・CI の結果を読め、
   変更のツールは使えず一覧にも出ません。読めるのは公開・社内のリポジトリと、専用アカウントをメンバー（読み取り）に足した非公開のリポジトリです。

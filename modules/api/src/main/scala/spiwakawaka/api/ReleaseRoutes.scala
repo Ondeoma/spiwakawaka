@@ -71,7 +71,8 @@ final class ReleaseRoutes(releases: ReleaseStore,
             a.contentType,
             a.downloads,
             s"${cfg.base}/api/repos/${c.repo.fullName}/releases/${x.id}/assets/${UrlPath.encodeSegment(a.name)}",
-            a.createdAt
+            a.createdAt,
+            a.sha256
           )
         )
       )
@@ -185,9 +186,9 @@ final class ReleaseRoutes(releases: ReleaseStore,
           val ct = RouteSupport.mediaType(req).getOrElse(
             "application/octet-stream"
           )
-          receiveFile(req.body, cfg.maxAssetBytes) { (tmp, size) =>
+          receiveHashed(req.body, cfg.maxAssetBytes) { (tmp, size, sha256) =>
             val key = s"releases/${c.repo.id}/${rel.id}/${UUID.randomUUID()}"
-            blobs.put(key, tmp, ct) *> releases.addAsset(rel.id, n, size, ct, key).flatMap {
+            blobs.put(key, tmp, ct) *> releases.addAsset(rel.id, n, size, ct, key, sha256).flatMap {
               case None => blobs.delete(key) *> err(ErrorCode.AssetExists)
               case Some(_) => dtos(c, List(rel)).flatMap(d => Created(d.head))
             }

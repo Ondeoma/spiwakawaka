@@ -13,6 +13,7 @@ import spiwakawaka.git.*
 import spiwakawaka.shared.*
 
 import java.util.UUID
+import scala.concurrent.duration.*
 
 /** CI の実行・ログ・取り消し・やり直し・手動の実行、シークレット、コミットの状態。 */
 final class CiRoutes(ci: CiStore,
@@ -29,10 +30,13 @@ final class CiRoutes(ci: CiStore,
     case req @ GET -> Root / "api" / "repos" / ns / name / "runs" => getRuns(req, ns, name)
     case req @ POST -> Root / "api" / "repos" / ns / name / "runs" => postRun(req, ns, name)
     case req @ GET -> Root / "api" / "repos" / ns / name / "runs" / IntVar(n) => getRun(req, ns, name, n)
+    case req @ GET -> Root / "api" / "repos" / ns / name / "runs" / IntVar(n) / "wait" => getWait(req, ns, name, n)
     case req @ POST -> Root / "api" / "repos" / ns / name / "runs" / IntVar(n) / "cancel" =>
       postCancel(req, ns, name, n)
     case req @ POST -> Root / "api" / "repos" / ns / name / "runs" / IntVar(n) / "rerun" => postRerun(req, ns, name, n)
     case req @ GET -> Root / "api" / "repos" / ns / name / "jobs" / UuidVar(id) / "log" => getLog(req, ns, name, id)
+    case req @ GET -> Root / "api" / "repos" / ns / name / "jobs" / UuidVar(id) / "log" / "lines" =>
+      getLogLines(req, ns, name, id)
     case req @ GET -> Root / "api" / "repos" / ns / name / "secrets" => getSecrets(req, ns, name)
     case req @ PUT -> Root / "api" / "repos" / ns / name / "secrets" => putSecret(req, ns, name)
     case req @ DELETE -> Root / "api" / "repos" / ns / name / "secrets" / secret => deleteSecret(req, ns, name, secret)
@@ -48,7 +52,14 @@ final class CiRoutes(ci: CiStore,
     inRepo(req, ns, name)(c =>
       ci.runs(
         c.repo.id,
-        param(req, "sha"),
+        RunFilter(
+          param(req, "sha"),
+          param(req, "ref"),
+          param(req, "state"),
+          param(req, "event"),
+          param(req, "workflow"),
+          param(req, "before").flatMap(_.toIntOption)
+        ),
         intParam(req, "limit", 50, 200)
       ).flatMap(runs => dtos(c, runs)).flatMap(Ok(_))
     )
@@ -63,6 +74,22 @@ final class CiRoutes(ci: CiStore,
         case Some(r) => dtos(c, List(r)).flatMap(d => Ok(d.head))
       }
     )
+
+  /** 実行が終わるまで待って返す（seconds 秒まで。終わらなければ、そのときの状態を返す）。何度も一覧を読まずに済むように。 */
+  private def getWait(req: Request[IO], ns: String, name: String, n: Int): IO[Response[IO]] =
+    inRepo(req, ns, name) { c =>
+      val seconds = intParam(req, "seconds", CiRoutes.MaxWaitSeconds, CiRoutes.MaxWaitSeconds)
+      def go(deadline: FiniteDuration): IO[Option[RunRow]] =
+        (ci.runByNumber(c.repo.id, n), IO.monotonic).tupled.flatMap {
+          case (Some(r), now) if r.finishedAt.isEmpty && now < deadline =>
+            IO.sleep(2.seconds.min(deadline - now)) *> go(deadline)
+          case (r, _) => IO.pure(r)
+        }
+      IO.monotonic.flatMap(now => go(now + seconds.seconds)).flatMap {
+        case None => err(ErrorCode.RunNotFound)
+        case Some(r) => dtos(c, List(r)).flatMap(d => Ok(d.head))
+      }
+    }
 
   /** 手動で実行する {ref, workflow?}。 */
   private def postRun(req: Request[IO], ns: String, name: String): IO[Response[IO]] =
@@ -130,6 +157,63 @@ final class CiRoutes(ci: CiStore,
         case None => err(ErrorCode.JobNotFound)
       }
     )
+
+  /**
+   * ログを行で読む（手順ごとの状態つき）。?step=（番号か名前）・failed=1（失敗した手順）で絞り、q= で語を探し（context= 前後の行）、
+   * tail= なら末尾の行数、無ければ from= から limit= 行。limit=0 なら手順だけ。
+   */
+  private def getLogLines(req: Request[IO], ns: String, name: String, id: UUID): IO[Response[IO]] =
+    inRepo(req, ns, name)(c =>
+      ci.jobDetail(id).flatMap {
+        case None => err(ErrorCode.JobNotFound)
+        case Some(j) =>
+          ci.run(j.runId).map(_.exists(_.repoId == c.repo.id)).ifM(
+            ci.logChunks(id).flatMap(chunks => logLines(req, j, chunks)),
+            err(ErrorCode.JobNotFound)
+          )
+      }
+    )
+
+  private def logLines(req: Request[IO], j: JobDetail, chunks: List[(java.time.Instant, String)]): IO[Response[IO]] = {
+    val all = RunLog.lines(chunks)
+    val steps = RunLog.steps(j.spec.steps.map(_.name), all, j.state, j.finishedAt)
+    val wanted = param(req, "step") match {
+      case Some(x) => Some(steps.find(s => s.name == x || x.toIntOption.contains(s.number)))
+      // 手順の外（コンテナの起動など）で失敗したときは、絞らずに返す
+      case None if boolParam(req, "failed") => steps.find(_.state == "failure").map(Some(_))
+      case None => None
+    }
+    wanted match {
+      case Some(None) =>
+        err(ErrorCode.RequestBodyInvalid, s"手順がありません。あるもの: ${steps.map(s => s"${s.number}. ${s.name}").mkString("、")}")
+      case _ =>
+        // まだ始まっていない手順には行がない
+        val range = wanted.flatten.map(s => (s.first.getOrElse(1), s.last.getOrElse(0)))
+        val got =
+          if param(req, "limit").contains("0") then RunLog.Selection(Vector.empty, None, None)
+          else
+            RunLog.select(
+              all,
+              range,
+              param(req, "q"),
+              offsetParam(req, "context").min(20),
+              param(req, "tail").flatMap(_.toIntOption).filter(_ > 0),
+              offsetParam(req, "from"),
+              intParam(req, "limit", 500, CiRoutes.MaxLines),
+              intParam(req, "maxChars", CiRoutes.MaxTail, CiRoutes.MaxTail)
+            )
+        Ok(JobLogLinesDto(
+          j.id,
+          j.name,
+          j.state,
+          all.size,
+          steps.map(s => JobStepDto(s.number, s.name, s.state, s.startedAt, s.finishedAt, s.first, s.last)),
+          got.lines.toList.map(l => LogLineDto(l.n, l.text)),
+          got.next,
+          got.hits
+        ))
+    }
+  }
 
   // ---------------------------------------------------------------- シークレット（管理者。値は返さない）
 
@@ -214,4 +298,10 @@ object CiRoutes {
 
   /** ログの末尾として一度に返す文字数の上限。 */
   val MaxTail = 1_000_000
+
+  /** 行で読むとき、一度に返す行の数の上限。 */
+  val MaxLines = 5000
+
+  /** 終わるまで待つ時間の上限（秒）。前段のプロキシや MCP のクライアントの時間切れ（60 秒が多い）より短くする。 */
+  val MaxWaitSeconds = 45
 }

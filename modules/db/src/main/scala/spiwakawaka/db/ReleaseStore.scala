@@ -28,13 +28,15 @@ final case class AssetRow(id: UUID,
                           contentType: String,
                           s3Key: String,
                           downloads: Long,
-                          createdAt: Instant)
+                          createdAt: Instant,
+                          sha256: Option[String])
 
 /** リリースと、その添付ファイル（中身は S3）。 */
 final class ReleaseStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   private val cols = fr"id, repo_id, tag, title, body, draft, prerelease, author_id, created_at, published_at"
-  private val assetCols = fr"id, release_id, name, size, content_type, s3_key, downloads, created_at"
+  private val assetCols =
+    fr"id, release_id, name, size, content_type, s3_key, downloads, created_at, nullif(sha256, '')"
 
   /** withDrafts が false なら下書きを除く（書き込みの権限が無い人）。 */
   def list(repoId: UUID, withDrafts: Boolean, limit: Int): IO[List[ReleaseRow]] = tx(
@@ -99,17 +101,31 @@ final class ReleaseStore(xa: Transactor[IO]) extends TxStore(xa) {
   )
 
   /** 同じ名前のファイルがあれば None。 */
-  def addAsset(releaseId: UUID, name: String, size: Long, contentType: String, key: String): IO[Option[UUID]] = {
+  def addAsset(releaseId: UUID,
+               name: String,
+               size: Long,
+               contentType: String,
+               key: String,
+               sha256: String): IO[Option[UUID]] = {
     val id = UUID.randomUUID()
     tx(
-      sql"""insert into release_asset (id, release_id, name, size, content_type, s3_key)
-            values ($id, $releaseId, $name, $size, $contentType, $key) on conflict (release_id, name) do nothing"""
+      sql"""insert into release_asset (id, release_id, name, size, content_type, s3_key, sha256)
+            values ($id, $releaseId, $name, $size, $contentType, $key, $sha256) on conflict (release_id, name) do nothing"""
         .update.run.map(n => Option.when(n > 0)(id))
     )
   }
 
   def deleteAsset(releaseId: UUID, id: UUID): IO[Option[String]] =
     tx(sql"delete from release_asset where id = $id and release_id = $releaseId returning s3_key".query[String].option)
+
+  /** SHA-256 をまだ計算していない添付ファイル（ID と S3 のキー）。 */
+  def unhashed(limit: Int): IO[List[(UUID, String)]] = tx(
+    sql"select id, s3_key from release_asset where sha256 is null order by created_at limit $limit"
+      .query[(UUID, String)].to[List]
+  )
+
+  def setSha256(id: UUID, sha256: String): IO[Unit] =
+    tx(sql"update release_asset set sha256 = $sha256 where id = $id".update.run.void)
 
   def countDownload(id: UUID): IO[Unit] =
     tx(sql"update release_asset set downloads = downloads + 1 where id = $id".update.run.void)

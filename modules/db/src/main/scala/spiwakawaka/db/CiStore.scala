@@ -48,6 +48,25 @@ final case class RunRow(id: UUID,
                         finishedAt: Option[Instant],
                         scope: String)
 
+/**
+ * 実行の一覧の絞り込み。sha は先頭の数文字でもよい。state は状態か active（待ち・実行中）、workflow は名前かファイル、
+ * before はその番号より前のもの（続きを読むとき）。
+ */
+final case class RunFilter(sha: Option[String] = None,
+                           ref: Option[String] = None,
+                           state: Option[String] = None,
+                           event: Option[String] = None,
+                           workflow: Option[String] = None,
+                           before: Option[Int] = None)
+
+/** ジョブの詳しい内容（ログを手順に分けるため）。 */
+final case class JobDetail(id: UUID,
+                           runId: UUID,
+                           name: String,
+                           state: String,
+                           spec: JobSpec,
+                           finishedAt: Option[Instant])
+
 /** ランナーの行。 */
 final case class RunnerRow(id: UUID, name: String, labels: List[String], capacity: Int, disabled: Boolean)
 
@@ -126,9 +145,19 @@ final class CiStore(xa: Transactor[IO]) extends TxStore(xa) {
   def runByNumber(repoId: UUID, number: Int): IO[Option[RunRow]] =
     tx((fr"select" ++ runCols ++ fr"from ci_run where repo_id = $repoId and number = $number").query[RunRow].option)
 
-  def runs(repoId: UUID, sha: Option[String], limit: Int): IO[List[RunRow]] = tx(
+  def runs(repoId: UUID, f: RunFilter, limit: Int): IO[List[RunRow]] = tx(
     (fr"select" ++ runCols ++ fr"from ci_run where repo_id = $repoId" ++
-      sha.fold(Fragment.empty)(s => fr"and sha = $s") ++ fr"order by number desc limit $limit").query[RunRow].to[List]
+      f.sha.fold(Fragment.empty)(s => if s.length >= 40 then fr"and sha = $s" else fr"and starts_with(sha, $s)") ++
+      f.ref.fold(Fragment.empty)(r => fr"and ref = $r") ++
+      f.state.fold(Fragment.empty)(s =>
+        if s == "active" then fr"and state in ('queued', 'running')" else fr"and state = $s"
+      ) ++
+      f.event.fold(Fragment.empty)(e => fr"and event = $e") ++
+      f.workflow.fold(Fragment.empty)(w =>
+        fr"and (name = $w or workflow = $w or split_part(workflow, '/', 3) in ($w, ${w + ".yml"}, ${w + ".yaml"}))"
+      ) ++
+      f.before.fold(Fragment.empty)(n => fr"and number < $n") ++
+      fr"order by number desc limit $limit").query[RunRow].to[List]
   )
 
   def jobs(runIds: List[UUID]): IO[Map[UUID, List[JobDto]]] =
@@ -143,6 +172,10 @@ final class CiStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   def job(jobId: UUID): IO[Option[(UUID, String)]] =
     tx(sql"select run_id, state from ci_job where id = $jobId".query[(UUID, String)].option)
+
+  def jobDetail(jobId: UUID): IO[Option[JobDetail]] = tx(
+    sql"select id, run_id, name, state, spec, finished_at from ci_job where id = $jobId".query[JobDetail].option
+  )
 
   /** 実行を取り消す（終わっていないジョブをすべて取り消す。動いているジョブは、ランナーが次の確認で止める）。 */
   def cancelRun(runId: UUID): IO[Boolean] = tx(
@@ -199,6 +232,10 @@ final class CiStore(xa: Transactor[IO]) extends TxStore(xa) {
     sql"select seq, chunk from ci_log where job_id = $jobId and seq >= $from order by seq limit $limit"
       .query[(Int, String)].to[List].map(l => (l.lastOption.fold(from)(_._1 + 1), l.map(_._2).mkString))
   )
+
+  /** ログのすべて（届いた時刻と中身。行・手順に分けるとき）。 */
+  def logChunks(jobId: UUID): IO[List[(Instant, String)]] =
+    tx(sql"select at, chunk from ci_log where job_id = $jobId order by seq".query[(Instant, String)].to[List])
 
   /** ログの末尾（maxChars 文字を含むところまでのチャンク）。失敗の箇所は末尾にあるので、長いログではこちらを使う。 */
   def logTail(jobId: UUID, maxChars: Int): IO[(Int, String)] = tx(

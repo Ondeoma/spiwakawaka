@@ -387,6 +387,29 @@ final case class RunDto(id: UUID,
 
 final case class LogDto(jobId: UUID, state: String, next: Int, text: String) derives Encoder.AsObject, Decoder
 
+/** ジョブの手順。state は waiting・running・success・failure・cancelled・skipped。firstLine・lastLine はログの行の範囲。 */
+final case class JobStepDto(number: Int,
+                            name: String,
+                            state: String,
+                            startedAt: Option[Timestamp],
+                            finishedAt: Option[Timestamp],
+                            firstLine: Option[Int],
+                            lastLine: Option[Int])
+  derives Encoder.AsObject, Decoder
+
+final case class LogLineDto(n: Int, text: String) derives Encoder.AsObject, Decoder
+
+/** 行で読むジョブのログ。total はログ全体の行数、next は続きを読むときの from、hits は語に合った行の数。 */
+final case class JobLogLinesDto(jobId: UUID,
+                                job: String,
+                                state: String,
+                                total: Int,
+                                steps: List[JobStepDto],
+                                lines: List[LogLineDto],
+                                next: Option[Int],
+                                hits: Option[Int])
+  derives Encoder.AsObject, Decoder
+
 final case class RunReq(ref: String, workflow: Option[String]) derives Encoder.AsObject, Decoder
 
 /** プルリクエストのファイルの「確認済み」の印（digest が None なら外す）。 */
@@ -449,7 +472,8 @@ final case class AssetDto(id: UUID,
                           contentType: String,
                           downloads: Long,
                           url: String,
-                          createdAt: Timestamp)
+                          createdAt: Timestamp,
+                          sha256: Option[String] = None)
   derives Encoder.AsObject, Decoder
 
 final case class ReleaseDto(id: UUID,

@@ -103,7 +103,17 @@ object ApiCatalog {
     Endpoint("PUT", "/api/repos/{repo}/pulls/{n}/reviewers", "レビューを頼む相手を置き換える {userIds}（作った人か書き込みの権限）"),
     Endpoint("POST", "/api/repos/{repo}/pulls/{n}/reviews", "レビューする {state: approve|request_changes|comment, body?}"),
     Endpoint("POST", "/api/repos/{repo}/pulls/{n}/comments", "コメントする {body, path?, line?, side?: old|new}"),
-    Endpoint("GET", "/api/repos/{repo}/runs?sha=", "CI の実行"),
+    Endpoint(
+      "GET",
+      "/api/repos/{repo}/runs?sha=&ref=&state=&event=&workflow=&before=&limit=",
+      "CI の実行（新しい順。state は状態か active〈待ち・実行中〉、before はその番号より前）"
+    ),
+    Endpoint("GET", "/api/repos/{repo}/runs/{n}/wait?seconds=", "CI の実行が終わるまで待って返す（45 秒まで。終わらなければそのときの状態）"),
+    Endpoint(
+      "GET",
+      "/api/repos/{repo}/jobs/{id}/log/lines?step=&failed=&q=&context=&tail=&from=&limit=&maxChars=",
+      "ジョブのログを行で読む（手順ごとの状態・時刻つき。step は番号か名前、failed=1 で失敗した手順、q は語、next を次の from に）"
+    ),
     Endpoint("POST", "/api/workflows/check", "ワークフローの YAML を確かめる {yaml, fileName?}（誤り・起動の条件・ジョブ）"),
     Endpoint("POST", "/api/repos/{repo}/runs", "手動で実行する {ref, workflow?}"),
     Endpoint("GET", "/api/repos/{repo}/runs/{n}", "CI の実行とジョブ"),
@@ -140,7 +150,7 @@ object ApiCatalog {
       "/api/repos/{repo}/statuses/{sha}",
       "コミットの状態を付ける {context, state, description?, targetUrl?}（必須チェックに数えるのは管理者が付けたものだけ）"
     ),
-    Endpoint("GET", "/api/repos/{repo}/releases", "リリース"),
+    Endpoint("GET", "/api/repos/{repo}/releases?tag=", "リリース（添付ファイルの大きさ・SHA-256・URL つき）"),
     Endpoint("POST", "/api/repos/{repo}/releases", "リリースを作る {tag, title?, body?, draft?, prerelease?, target?}"),
     Endpoint("POST", "/api/repos/{repo}/releases/{id}/assets?name=", "リリースにファイルを添付する（本文がそのまま中身）"),
     Endpoint("GET", "/api/repos/{repo}/releases/{id}/assets/{name}", "添付ファイルをダウンロードする"),

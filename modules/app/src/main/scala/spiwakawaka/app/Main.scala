@@ -122,6 +122,9 @@ object Main extends IOApp.Simple {
           Periodic.run(30.seconds, 30.seconds, ErrorCode.CiScheduleFailed)(
             lock.exclusive("ci-schedule", 5.minutes)(w.ci.runSchedules())
           ),
+          Periodic.run(3.minutes, 1.hour, ErrorCode.PurgeFailed)(
+            lock.exclusive("asset-digests", 50.minutes)(w.fillAssetDigests)
+          ),
           purgeLoop(w.users, w.audit, w.ciStore, w.ciFileStore, w.hookStore, w.repos, w.notificationStore, lock),
           packageGcLoop(w.packages, lock),
           // アイコンの sruru との連携（sruru のアプリの設定を 1 分ごとに読む. 切り替わったら登録したアイコンの表示の URL を書き換える）

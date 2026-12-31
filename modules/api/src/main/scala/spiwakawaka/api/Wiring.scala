@@ -137,6 +137,9 @@ final class Wiring(xa: Transactor[IO],
       new PackageRoutes(packages, repos, users, usage, access, sessions).routes <+>
       new OAuthRoutes(new OAuthStore(xa), audit, sessions, cfg).routes
 
+  /** 前に上げたリリースの添付ファイルの SHA-256 を入れる（Main の定期処理から）. */
+  def fillAssetDigests: IO[Unit] = AssetDigests.fill(releases, blobs).void
+
   private val mcpOAuth = oidc.map(o =>
     sbirds.mcp.McpServer.OAuthResource(mcpResource, o.config.issuer, List("spiwakawaka:read", "spiwakawaka:write"))
   )

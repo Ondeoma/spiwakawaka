@@ -26,6 +26,7 @@ final class McpRoutes(api: HttpRoutes[IO],
                       publicUrl: String,
                       oauth: Option[McpServer.OAuthResource] = None)
   extends Http4sDsl[IO] {
+  import McpHelp.*
 
   // POST /mcp（JSON-RPC）と GET・DELETE /mcp（405）は sbirds.mcp.McpServer
   lazy val routes: HttpRoutes[IO] = McpServer.routes(host) <+> HttpRoutes.of[IO] {
@@ -38,33 +39,6 @@ final class McpRoutes(api: HttpRoutes[IO],
     ))
 
   private val base = publicUrl.stripSuffix("/")
-
-  /** 返す文字数の上限（既定）。 */
-  private val DefaultChars = 60000
-
-  private type Caller = McpCaller
-  private type Tool = McpTool[Caller]
-  private def Tool(name: String, description: String, schema: Json, readOnly: Boolean, destructive: Boolean = false)(
-    run: (Caller, ACursor) => McpTool.Result): Tool = McpTool(name, description, schema, readOnly, destructive)(run)
-
-  private val repoArg = "リポジトリ（名前空間/名前。例: team/app）"
-
-  private def opt(a: ACursor, k: String): Option[String] = a.get[String](k).toOption.map(_.trim).filter(_.nonEmpty)
-
-  /** リポジトリの API のパス（/api/repos/<名前空間>/<名前>/…）。 */
-  private def repoPath(a: ACursor, rest: String*): Either[String, Uri] =
-    need(a, "repo").flatMap(r =>
-      r.stripSuffix(".git").split('/').toList match {
-        case List(ns, name) if ns.nonEmpty && name.nonEmpty =>
-          Right(McpCaller.path(List("api", "repos", ns, name) ++ rest*))
-        case _ => Left("repo は 名前空間/名前 で指定してください")
-      }
-    )
-
-  private def clip(t: String, max: Int): String =
-    if t.length > max then t.take(max) + s"\n…（${t.length}文字のうち先頭の $max 文字）" else t
-
-  private def max(a: ACursor): Int = a.get[Int]("maxChars").toOption.filter(_ > 0).getOrElse(DefaultChars)
 
   private def commitLine(c: Json): String = {
     val x = c.hcursor
@@ -102,6 +76,28 @@ final class McpRoutes(api: HttpRoutes[IO],
   private def pullLine(p: Json): String =
     s"- #${p.hcursor.get[Int]("number").getOrElse(0)} ${s(p, "title")}（${s(p, "sourceBranch")} → ${s(p, "targetBranch")}、" +
       s"${s(p, "state")}、${p.hcursor.downField("author").get[String]("name").getOrElse("")}）"
+
+  /** パッケージの版の一覧と使い方の例。 */
+  private def packageText(d: Json): String = {
+    val vs = items(d, "versions").map { v =>
+      s"- ${s(v, "version")}（${s(v, "createdAt").take(16)}）${items(v, "files").map(s(_, "name")).mkString(" ")}"
+    }
+    val usage = d.hcursor.downField("usage").as[List[Json]].getOrElse(Nil).map(u =>
+      s"## ${s(u, "title")}\n${s(u, "code")}"
+    )
+    (List(s"# ${s(d.hcursor.downField("pkg").focus.getOrElse(Json.Null), "name")}") ++
+      vs.take(50) ++ usage).mkString("\n")
+  }
+
+  /** 版 1 つのファイル（大きさ・SHA-256・URL）。 */
+  private def versionText(d: Json, version: String): Either[String, String] =
+    items(d, "versions").find(v =>
+      s(v, "version") == version || v.hcursor.get[List[String]]("tags").getOrElse(Nil).contains(version)
+    ).toRight(s"版 $version はありません").map(v =>
+      (s"# ${s(v, "version")}（${s(v, "createdAt").take(16)}）" :: items(v, "files").map(f =>
+        s"- ${s(f, "name")}（${Bytes.format(f.hcursor.get[Long]("size").getOrElse(0L))}、SHA-256 ${s(f, "sha256")}）${s(f, "url")}"
+      )).mkString("\n")
+    )
 
   /** 横断の検索の絞り込みの引数。 */
   private val searchArgs: List[(String, Json)] = List(
@@ -157,7 +153,9 @@ final class McpRoutes(api: HttpRoutes[IO],
       c.downField("notes").as[List[String]].getOrElse(Nil).map("※ " + _)).mkString("\n")
   }
 
-  private val tools: List[Tool] = List(
+  private lazy val tools: List[Tool] = codeTools ++ new McpCiTools(base).all ++ new McpRepoTools(base).all ++ apiTools
+
+  private lazy val codeTools: List[Tool] = List(
     Tool("get_me", "自分（このトークンの持ち主）の情報・グループ・トークンのスコープ。", schema(Nil), readOnly = true)((call, _) =>
       call(Method.GET, McpCaller.path("api", "me")).asText
     ),
@@ -384,7 +382,7 @@ final class McpRoutes(api: HttpRoutes[IO],
       schema(List("repo", "number"), "repo" -> str(repoArg), "number" -> int("番号")),
       readOnly = true
     ) { (call, a) =>
-      (repoPath(a, "pulls"), a.get[Int]("number").left.map(_ => "number を指定してください")).tupled.withArgs((u, n) =>
+      (repoPath(a, "pulls"), number(a)).tupled.withArgs((u, n) =>
         call(Method.GET, u.addSegment(n.toString)).map(_.map { d =>
           val c = d.hcursor
           val p = c.downField("pull").focus.getOrElse(Json.Null)
@@ -452,7 +450,7 @@ final class McpRoutes(api: HttpRoutes[IO],
       ),
       readOnly = false
     ) { (call, a) =>
-      (repoPath(a, "pulls"), a.get[Int]("number").left.map(_ => "number を指定してください")).tupled.withArgs((u, n) =>
+      (repoPath(a, "pulls"), number(a)).tupled.withArgs((u, n) =>
         call(
           Method.POST,
           u.addSegment(n.toString).addSegment("comments"),
@@ -477,7 +475,7 @@ final class McpRoutes(api: HttpRoutes[IO],
       ),
       readOnly = false
     ) { (call, a) =>
-      (repoPath(a, "pulls"), a.get[Int]("number").left.map(_ => "number を指定してください")).tupled.withArgs((u, n) =>
+      (repoPath(a, "pulls"), number(a)).tupled.withArgs((u, n) =>
         call(
           Method.POST,
           u.addSegment(n.toString).addSegment("reviews"),
@@ -498,7 +496,7 @@ final class McpRoutes(api: HttpRoutes[IO],
       readOnly = false,
       destructive = true
     ) { (call, a) =>
-      (repoPath(a, "pulls"), a.get[Int]("number").left.map(_ => "number を指定してください")).tupled.withArgs((u, n) =>
+      (repoPath(a, "pulls"), number(a)).tupled.withArgs((u, n) =>
         call(
           Method.POST,
           u.addSegment(n.toString).addSegment("merge"),
@@ -543,53 +541,6 @@ final class McpRoutes(api: HttpRoutes[IO],
       }
     },
     Tool(
-      "list_runs",
-      "CI の実行（新しい順）。",
-      schema(List("repo"), "repo" -> str(repoArg), "sha" -> str("コミットで絞る")),
-      readOnly = true
-    ) { (call, a) =>
-      repoPath(a, "runs").map(_.withOptionQueryParam("sha", opt(a, "sha")).withQueryParam("limit", 30)).withArgs(u =>
-        call(Method.GET, u).map(_.map(_.asArray.toList.flatten.map { r =>
-          val jobs =
-            r.hcursor.downField("jobs").as[List[Json]].getOrElse(Nil).map(j => s"${s(j, "name")}:${s(j, "state")}")
-          s"- #${r.hcursor.get[Int]("number").getOrElse(0)} ${s(r, "name")}（${s(r, "event")} ${s(r, "ref")} ${s(r, "sha").take(8)}）" +
-            s" ${s(r, "state")} [${jobs.mkString(", ")}]"
-        }.mkString("\n").some.filter(_.nonEmpty).getOrElse("（ありません）")))
-      )
-    },
-    Tool(
-      "get_run_log",
-      "CI の実行のジョブのログ（job を省くと、失敗したジョブ、なければ最初のジョブ）。",
-      schema(
-        List("repo", "number"),
-        "repo" -> str(repoArg),
-        "number" -> int("実行の番号"),
-        "job" -> str("ジョブの名前"),
-        "maxChars" -> int("文字数の上限（末尾を返す）")
-      ),
-      readOnly = true
-    ) { (call, a) =>
-      (repoPath(a), a.get[Int]("number").left.map(_ => "number を指定してください")).tupled.withArgs { (u, n) =>
-        call(Method.GET, u.addSegment("runs").addSegment(n.toString)).flatMap {
-          case Left(e) => IO.pure(Left(e))
-          case Right(run) =>
-            val jobs = run.hcursor.downField("jobs").as[List[Json]].getOrElse(Nil)
-            val job = opt(a, "job").flatMap(j => jobs.find(x => s(x, "name") == j))
-              .orElse(jobs.find(x => s(x, "state") == "failure")).orElse(jobs.headOption)
-            job.fold(IO.pure[Either[String, String]](Left("ジョブがありません"))) { j =>
-              call(
-                Method.GET,
-                u.addSegment("jobs").addSegment(s(j, "id")).addSegment("log").withQueryParam("tail", max(a))
-              ).map(_.map { l =>
-                val t = s(l, "text")
-                val m = max(a)
-                s"# ${s(j, "name")}（${s(j, "state")}）\n" + (if t.length > m then "…\n" + t.takeRight(m) else t)
-              })
-            }
-        }
-      }
-    },
-    Tool(
       "list_packages",
       "見られるパッケージ（Maven のライブラリ・コンテナのイメージなど）の一覧。最新の版・版の数・結び付いたリポジトリ。",
       schema(
@@ -613,27 +564,21 @@ final class McpRoutes(api: HttpRoutes[IO],
     },
     Tool(
       "get_package",
-      "パッケージの版の一覧（新しい順・ファイル）と使い方の例（sbt の resolvers・依存の書き方など）。",
+      "パッケージの版の一覧（新しい順・ファイル）と使い方の例（sbt の resolvers・依存の書き方など）。" +
+        "version を指定すると、その版のファイルの大きさ・SHA-256・URL。",
       schema(
         List("namespace", "type", "name"),
         "namespace" -> str("名前空間"),
         "type" -> str("種類（maven / oci / npm / generic）"),
-        "name" -> str("名前（Maven は group:artifact）")
+        "name" -> str("名前（Maven は group:artifact）"),
+        "version" -> str("版（コンテナのイメージはタグでもよい）")
       ),
       readOnly = true
     ) { (call, a) =>
       (need(a, "namespace"), need(a, "type"), need(a, "name")).tupled.withArgs { (ns, t, n) =>
-        call(Method.GET, McpCaller.path("api", "namespaces", ns, "packages", t, n)).map(_.map { d =>
-          val vs = d.hcursor.downField("versions").as[List[Json]].getOrElse(Nil).map { v =>
-            val files = v.hcursor.downField("files").as[List[Json]].getOrElse(Nil).map(f => s(f, "name"))
-            s"- ${s(v, "version")}（${s(v, "createdAt").take(16)}）${files.mkString(" ")}"
-          }
-          val usage = d.hcursor.downField("usage").as[List[Json]].getOrElse(Nil).map(u =>
-            s"## ${s(u, "title")}\n${s(u, "code")}"
-          )
-          (List(s"# ${s(d.hcursor.downField("pkg").focus.getOrElse(Json.Null), "name")}") ++
-            vs.take(50) ++ usage).mkString("\n")
-        })
+        call(Method.GET, McpCaller.path("api", "namespaces", ns, "packages", t, n)).map(_.flatMap(d =>
+          opt(a, "version").fold(Right(packageText(d)))(v => versionText(d, v))
+        ))
       }
     },
     Tool(
@@ -677,32 +622,58 @@ final class McpRoutes(api: HttpRoutes[IO],
               c.downField("notes").as[List[String]].getOrElse(Nil).map("※ " + _)).mkString("\n")
         })
       )
-    },
+    }
+  )
+
+  /** GET の応答を文にする（ファイルなど文字でないものは、大きさだけを返す）。 */
+  private def getText(call: Caller, uri: Uri, max: Int): McpTool.Result =
+    call.download(uri).map(_.map { f =>
+      val text = f.contentType.startsWith("text/") || f.contentType.contains("json") || f.contentType.contains("xml")
+      if !text then s"文字のファイルではありません（${f.name}、${f.contentType}、${Bytes.format(f.bytes.length.toLong)}）"
+      else {
+        val raw = new String(f.bytes, java.nio.charset.StandardCharsets.UTF_8)
+        clip(io.circe.parser.parse(raw).fold(_ => raw, _.spaces2), max)
+      }
+    })
+
+  private def apiPath(p: String): Either[String, Uri] =
+    Uri.fromString(p).toOption.filter(_.path.renderString.startsWith("/api/")).toRight("path は /api/ で始めてください")
+
+  private lazy val apiTools: List[Tool] = List(
     Tool(
       "list_api_endpoints",
-      "REST API の一覧。専用のツールがない操作（ブランチ・タグ・リリース・メンバー・Webhook など）は call_api で行える。",
+      "REST API の一覧。専用のツールがない操作（ブランチ・タグ・メンバー・Webhook など）は、読むだけなら get_api、変更は call_api で行える。",
       schema(Nil),
       readOnly = true
     )((_, _) => IO.pure(Right(ApiCatalog.all.map(e => s"${e.method} ${e.path} — ${e.description}").mkString("\n")))),
     Tool(
+      "get_api",
+      "任意の REST API を GET で読む（変更はできない。list_api_endpoints を参照）。読み取り専用のトークンでも使える。",
+      schema(
+        List("path"),
+        "path" -> str("/api/ で始まるパス（クエリを含めてよい）"),
+        "maxChars" -> int(s"文字数の上限（既定 $DefaultChars）")
+      ),
+      readOnly = true
+    )((call, a) => need(a, "path").flatMap(apiPath).withArgs(getText(call, _, max(a)))),
+    Tool(
       "call_api",
-      "任意の REST API を呼ぶ（画面でできることはすべてできる。list_api_endpoints を参照）。権限はこのトークンの持ち主と同じ。",
+      "任意の REST API を呼ぶ（変更や削除もできる。画面でできることはすべてできる。list_api_endpoints を参照。読むだけなら get_api）。" +
+        "権限はこのトークンの持ち主と同じ。",
       schema(
         List("method", "path"),
         "method" -> str("GET / POST / PUT / PATCH / DELETE"),
         "path" -> str("/api/ で始まるパス（クエリを含めてよい）"),
         "body" -> Json.obj("description" -> "本文（JSON）".asJson)
       ),
-      readOnly = false
+      readOnly = false,
+      destructive = true
     ) { (call, a) =>
-      (need(a, "method").map(_.toUpperCase), need(a, "path")).tupled.withArgs { (m, p) =>
-        (
-          Method.fromString(m).toOption.filter(x => Set("GET", "POST", "PUT", "PATCH", "DELETE")(x.name)),
-          Uri.fromString(p).toOption.filter(_.path.renderString.startsWith("/api/"))
-        ) match {
-          case (Some(method), Some(uri)) => call(method, uri, a.downField("body").focus.filterNot(_.isNull)).asText
-          case (None, _) => IO.pure(Left("method は GET / POST / PUT / PATCH / DELETE です"))
-          case _ => IO.pure(Left("path は /api/ で始めてください"))
+      (need(a, "method").map(_.toUpperCase), need(a, "path").flatMap(apiPath)).tupled.withArgs { (m, uri) =>
+        Method.fromString(m).toOption.filter(x => Set("GET", "POST", "PUT", "PATCH", "DELETE")(x.name)) match {
+          case Some(Method.GET) => getText(call, uri, DefaultChars)
+          case Some(method) => call(method, uri, a.downField("body").focus.filterNot(_.isNull)).asText
+          case None => IO.pure(Left("method は GET / POST / PUT / PATCH / DELETE です"))
         }
       }
     }
@@ -737,10 +708,12 @@ final class McpRoutes(api: HttpRoutes[IO],
     def instructions(s: AuthSession) =
       "spiwakawaka（チームの Git のホスティング）のリポジトリを読み書きするツールです。" +
         "リポジトリは 名前空間/名前 で指定します。list_repos で探し、list_tree・read_file でコードを読み、list_commits・get_commit・compare で履歴と差分を見ます。" +
-        "プルリクエストは list_pulls・get_pull で読み、create_pull・comment_pull・review_pull・merge_pull で操作します。CI は list_runs・get_run_log。" +
+        "プルリクエストは list_pulls・get_pull で読み、create_pull・comment_pull・review_pull・merge_pull で操作します。CI は list_runs（絞り込み）・get_run（手順ごとの結果）・get_run_log（語での検索・失敗した手順だけ）で読み、" +
+        "終わるのを待つには wait_run を使います（一覧を何度も読まないでください）。動かすのは run_workflow・rerun_run・cancel_run。" +
+        "リリースは list_releases・get_release、設定は get_repo_settings、リポジトリの作成は create_repo。" +
         "パッケージ（Maven のライブラリなど）は list_packages・get_package で版と使い方を調べます。" +
         "全リポジトリの横断のコード検索は search_code、定義は find_symbol、使用箇所（どのサービスのどこが使っているか）は find_references。" +
         "依存の新しい版と脆弱性は get_dependencies で見ます。" +
-        "専用のツールがない操作は list_api_endpoints で REST API を調べ、call_api で行えます。権限はこのトークンの持ち主と同じです。"
+        "専用のツールがない操作は list_api_endpoints で REST API を調べ、読むだけなら get_api、変更は call_api で行えます。権限はこのトークンの持ち主と同じです。"
   }
 }
