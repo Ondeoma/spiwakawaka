@@ -2,7 +2,6 @@ package spiwakawaka.runner
 
 import cats.effect.*
 import cats.syntax.all.*
-import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import org.typelevel.log4cats.Logger
 import spiwakawaka.shared.{JobAssignmentDto, RunnerProtocol}
@@ -71,10 +70,8 @@ final class JobExecutor(cfg: RunnerConfig, runnerId: java.util.UUID, client: Run
       // キャッシュ・成果物の受け渡し（コンテナの利用者が root でなくても書けるように。親のディレクトリはランナーだけが入れる）
       val io = Files.createDirectories(dir.resolve("io"))
       Files.setPosixFilePermissions(io, PosixFilePermissions.fromString("rwxrwxrwx"))
-      val g = Git.cloneRepository().setURI(a.cloneUrl).setDirectory(dir.resolve("src").toFile).setNoCheckout(true)
-        .setCredentialsProvider(new UsernamePasswordCredentialsProvider("job", a.token)).call()
-      try g.checkout().setName(a.sha).call()
-      finally g.close()
+      val cred = new UsernamePasswordCredentialsProvider("job", a.token)
+      SourceCheckout(a.cloneUrl, dir.resolve("src"), a.sha, Some(cred))
       a.steps.zipWithIndex.foreach((s, i) =>
         Files.writeString(dir.resolve("scripts").resolve(s"step-${i + 1}.sh"), Podman.stepScript(s.run))
       )
